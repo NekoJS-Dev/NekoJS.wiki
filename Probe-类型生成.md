@@ -43,7 +43,7 @@
 
 5. 编辑器配置贡献（各 backend 自报片段，幂等合并）
    ├─ TS：合并各脚本目录 jsconfig.json 的 paths / include / typeRoots（指向 .neko_probe/typescript/）
-   ├─ Python：合并 nekojs/pyrightconfig.json 的 extraPaths（指向 .neko_probe/python）
+   ├─ Python：合并各目录 pyrightconfig.json 的 extraPaths（指向 .neko_probe/python），并通过通用注入机制写入各目录 .vscode/settings.json 的 python.analysis.extraPaths / python.languageServer（详见 Python 补全）
    └─ snippets（TS only）：合并进 nekojs/.vscode/nekojs.code-snippets
 ```
 
@@ -113,13 +113,16 @@
 |---|---|---|
 | `enabled` | `true` | 总开关。`false` 时 probe 直接返回失败结果（"probe disabled in probe.toml"）。`/nekojs probe enable|disable` 就是改这个键 |
 | `baseDir` | `".neko_probe"` | 输出基目录（相对游戏目录）。每个语言 backend 拥有其下 `<baseDir>/<语言>` 子目录（如 `.neko_probe/typescript`） |
-| `scan.includePackages` | `[]` | 类扫描的包前缀白名单。**覆盖语义**：非空时**完全取代**默认白名单（`java`、`com.tkisor.nekojs`、平台默认 MC/loader 包）。要**追加**请用 `extraIncludePackages`，不要在此重抄默认值 |
-| `scan.extraIncludePackages` | `[]` | 追加到生效白名单（**追加语义**）。适合加 `com.mojang` 或某 mod 的包 |
-| `scan.excludePackages` | `[]` | 排除前缀（deny-list）。**始终生效**（FULL 模式也保留），命中即跳过 |
-| `scan.forceScanMods` | `["minecraft"]` | 在白名单之外**强制纳入**扫描的 mod id 或包前缀。内置 modId 映射表：`minecraft`→`net.minecraft`、`neoforge`→`net.neoforged`、`forge`→`net.minecraftforge`、`java`→`java`。条目含 `.` 视为字面包前缀直接使用；未知 mod id 记 debug 日志并忽略。excludePackages 仍优先于强制包含 |
+| `scan.includePackages` | `[]` | 类扫描的包规则白名单。条目为**字面包前缀**（`fqn` 以 `前缀.` 开头）或 **`re:` 正则**（如 `re:com\.example\..*\.api\..*`，对全限定名整体匹配）。**覆盖语义**：非空时**完全取代**默认白名单（`java`、`com.tkisor.nekojs`、平台默认 MC/loader 包）。要**追加**请用 `extraIncludePackages`，不要在此重抄默认值 |
+| `scan.extraIncludePackages` | `[]` | 追加到生效白名单（**追加语义**，同样支持字面前缀与 `re:` 正则）。适合加 `com.mojang` 或某 mod 的包 |
+| `scan.excludePackages` | `[]` | 排除规则（deny-list，支持字面前缀与 `re:` 正则）。**始终生效**（FULL 模式也保留），命中即跳过 |
+| `scan.forceScanMods` | `["minecraft"]` | 在白名单之外**强制纳入**扫描的 mod id 或包规则。内置 modId 映射表：`minecraft`→`net.minecraft`、`neoforge`→`net.neoforged`、`forge`→`net.minecraftforge`、`java`→`java`。条目含 `.` 视为字面包前缀、`re:` 开头为正则；未知 mod id 记 debug 日志并忽略。excludePackages 仍优先于强制包含 |
 | `scan.maxDepth` | `5` | 从事件/绑定种子出发的 BFS 最大深度（≤0 时兜底为 5） |
 | `scan.mode` | `"SMART"` | 扫描模式：`SMART`=白名单 + forceScanMods 过滤；`FULL`=跳过 include 白名单，闭包只受 exclude 与 maxDepth 约束；`NONE`=完全不扫描，probe 返回失败结果。未知取值兜底为 `SMART` |
 | `languages.<lang>.outputDir` | 语言 id 本身 | 该语言产物在 `baseDir` 下的**子目录**（如默认 `typescript` → `.neko_probe/typescript`）。缺省/null 回退语言 id。`ProbeBackend.outputDir` 默认实现优先取此键 |
+
+> **包规则的正则支持**：`includePackages` / `extraIncludePackages` / `excludePackages` / `forceScanMods` 的条目既可以是字面包前缀（旧行为，`fqn.startsWith("前缀.")`），也可以写成 `re:<pattern>` 形式的正则（对类全限定名做**全匹配**，如 `re:com\.example\.(mod1|mod2)\..*` 一次纳入多个 mod 包）。正则编译结果有缓存，扫描热路径无额外开销；非法正则会 warn 一次并视为永不命中。
+
 | `languages.<lang>.backend` | 未设 | `/nekojs probe <lang>` 默认优先选用的 backend 名；未设（或找不到该名字）→ 回退该语言注册表默认（priority 最高者） |
 
 > 默认配置自带 `languages.typescript.outputDir = "typescript"` 与 `languages.python.outputDir = "python"`（首次加载写入，保持输出布局与语言 id 一致）。`languages` 表按任意语言 id 动态解析，第三方 backend 语言也能用。
@@ -240,7 +243,11 @@ ProbeEvents.snippets(event => {
 `/nekojs probe python` 生成 `.neko_probe/python/nekojs/` stub 包（PEP 484/561），让 pyright / Pylance / Jedi 为 Python 脚本提供补全：
 
 1. 脚本顶部写魔术 import：`from nekojs import *` —— **转译器会剥离它**（不产出任何 JS、source map 不受影响），它只为类型检查器存在。
-2. pyright 通过 `extraPaths` 解析到该 stub 包：NekoJS 把 `.neko_probe/python` 自动（幂等、去重）合并进 `<game>/nekojs/pyrightconfig.json` 的 `extraPaths`。
+2. pyright 通过 `extraPaths` 解析到该 stub 包：NekoJS 把 `.neko_probe/python` 自动（幂等、去重）合并进多个 `pyrightconfig.json` 的 `extraPaths`（游戏根目录、`nekojs/`、各脚本根目录，以及脚本根下每个实际包含 `.py` 文件的嵌套目录）。同一批目录的 `.vscode/settings.json` 还会经通用注入机制写入：
+   - `python.analysis.extraPaths`：同上，按字符串去重追加；
+   - `python.languageServer`：仅在用户未显式设置时固定为 `"Pylance"`（VSCode 默认的 "Default" 在部分环境会退回 Jedi，而 Jedi 不读 pyrightconfig/extraPaths，导致无补全）。
+
+   **注意 Pylance 只读取「工作区根」的配置**（pyright CLI 才会从源文件就近向上发现）——请在编辑器中直接打开游戏目录（或 `nekojs/`、某个脚本目录、某个含 `.py` 的子目录），而不是它们的上层文件夹；NekoJS 已为上述每个可打开层级各生成一份配置，任一目录作为工作区根都能解析。
 3. 补全内容：
    - `nekojs/__init__.pyi`：全局绑定 + 事件组入口 + `probe.addGlobal` 的全局声明（`__all__` 框定，`from nekojs import *` 的目标）；
    - `nekojs/_java/<java.包>/__init__.pyi`：Java 类型 stub（泛型展平为 `Any`；成员名、参数数量、字段类型保留，够日常补全）；
@@ -350,7 +357,7 @@ public void registerProbeBackends(ProbeBackendRegistry registry) {
 1. **`@Remap`/`@HideFromJS` 当前在 probe 不生效**：`ClassDeclGenerator` 用裸 `getDeclaredMethods()`，没走 `MemberVisibilityQuery`。计划修复（Phase A）。
 2. **JSDoc 覆盖少**：文档注解（`@Doc`/`@Param`）尚在规划中，当前靠编程式 `registerTypeDocs` 或 `ProbeEvents.modifyType` 的 `setDoc` 系列补 JSDoc。
 3. **事件 import 可能膨胀**：`EventDeclarationGenerator.collectImports` 递归无深度限制，可能拉进大量无关类（Phase C 修复）。
-4. **配方参数名退化**：编译没开 `-parameters` 时，参数名退化成类型名（Phase C 修复）。
+4. **第三方类参数名退化**：NekoJS 各模块已在根 build.gradle 统一以 `-parameters` 编译，自身类的声明携带真实参数名；但未开 `-parameters` 的第三方 jar 与 JDK 类（标准 JDK 的 `java.*` class 文件不含 MethodParameters 属性）仍取不到参数名，`TypeReflector` 的 `isNamePresent` 兜底会把这类参数退化为 `arg0`/`arg1`…。
 5. **版本偏差**：probe 是手动触发的，新加 mod/注册内容后类型声明会过期，需重新 `/nekojs probe`。
 6. **Python stub 泛型展平**：类型变量渲染为 `Any`，不保留泛型参数关系（够日常补全，非完整类型）。
 
