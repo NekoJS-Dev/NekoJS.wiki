@@ -2,7 +2,7 @@
 
 > Probe 是 NekoJS 内置的**类型声明生成器**（ProbeJS 等价物）。它反射运行中的 Java 类，为 **TypeScript** 生成 `.d.ts`、为 **Python** 生成 `.pyi` stub 包，配合编辑器配置让 IDE 获得补全。
 >
-> 内置两个 backend：`typescript:builtin` 与 `python:builtin`（在 `NekoPluginBootstrap` 注册）。第三方插件可通过 `registerProbeBackends` 注册自己的 backend。
+> 内置两个 backend：`typescript:builtin` 与 `python:builtin`（由 common 的 `NekoProbeBuiltinPlugin` 插件注册）。第三方插件可通过 `registerProbeBackends` 注册自己的 backend。
 
 ## 命令一览
 
@@ -32,17 +32,17 @@
      （SMART 走 include 白名单 + forceScanMods；FULL 直通仅排除；NONE 直接失败）
 
 2. 共享 IR（按需构建）
-   ├─ 触发条件：probe.modifyType / probe.assignType 有监听器，或选中 backend requiresIr（Python 恒 true）
+   ├─ 触发条件：probe.modifyType / probe.assignType 有监听器，或选中 backend requiresIr
+   │  （TS 与 Python 内置 backend 均 requiresIr=true，IR 是唯一渲染源）
    ├─ TypeReflector 并行反射每个收集到的类 → List<TypeDecl>（反射失败的类跳过）
    ├─ 先应用 probe.assignType（全局类型重定向，标记受影响类 mutated）
    └─ 再触发 probe.modifyType（参数级编辑，显式编辑不被 assign 二次覆盖）
-     （TS 无监听器时 ir=null，完全走旧 ClassDeclGenerator 路径，产物零回归）
 
 3. probe.addGlobal / probe.snippets 收集（各有监听器才触发）
 
-4. 每个选中 backend 各自渲染到 <baseDir>/<该语言输出子目录>（默认与语言 id 同名：.neko_probe/typescript、.neko_probe/python）
-   ├─ 生成到 <目录>.staging → 全部成功后原子替换 → 旧的备份到 <目录>.old
-   └─ 中途失败则丢弃 staging，旧产物完整保留
+4. 每个选中 backend 串行渲染：render 产物进内存（不触盘）→ 默认 generate 统一落盘到
+   <baseDir>/<该语言输出子目录>.staging → 全部成功后原子替换（旧目录备份到 <目录>.old 再删）
+   └─ render 或提交中途失败 → 丢弃 staging，旧产物完整保留；路径越界（绝对路径/..）直接拒绝
 
 5. 编辑器配置贡献（各 backend 自报片段，幂等合并）
    ├─ TS：合并各脚本目录 jsconfig.json 的 paths / include / typeRoots（指向 .neko_probe/typescript/）
@@ -115,6 +115,7 @@
 | 键 | 默认 | 语义 |
 |---|---|---|
 | `enabled` | `true` | 总开关。`false` 时 probe 直接返回失败结果（"probe disabled in probe.toml"）。`/nekojs probe enable|disable` 就是改这个键 |
+| `runAtStartup` | `false` | 开服自动跑一次默认 TS probe（ServerStarted 时，等价 `/nekojs probe`；结果摘要进日志，失败不影响开服）。不想每次手动敲命令就打开它 |
 | `baseDir` | `".neko_probe"` | 输出基目录（相对游戏目录）。每个语言 backend 拥有其下 `<baseDir>/<语言>` 子目录（如 `.neko_probe/typescript`） |
 | `scan.includePackages` | `[]` | 类扫描的包规则白名单。条目为**字面包前缀**（`fqn` 以 `前缀.` 开头）或 **`re:` 正则**（如 `re:com\.example\..*\.api\..*`，对全限定名整体匹配）。**覆盖语义**：非空时**完全取代**默认白名单（`java`、`com.tkisor.nekojs`、平台默认 MC/loader 包）。要**追加**请用 `extraIncludePackages`，不要在此重抄默认值 |
 | `scan.extraIncludePackages` | `[]` | 追加到生效白名单（**追加语义**，同样支持字面前缀与 `re:` 正则）。适合加 `com.mojang` 或某 mod 的包 |
@@ -154,12 +155,12 @@ outputDir = "typescript"     # 未设 → 语言 id 本身
 
 | 事件 | 事件对象 | 时机/作用 |
 |---|---|---|
-| `modifyType` | `ProbeModifyTypeEventJS` | 类型渲染**之前**（IR 构建后）：对反射产出的 `TypeDecl` 做参数级编辑。被触及的类由 `TypeScriptClassRenderer` 重新渲染并覆盖声明缓存；未触及的类仍走旧 `ClassDeclGenerator` 路径（TS 产物零回归） |
+| `modifyType` | `ProbeModifyTypeEventJS` | 类型渲染**之前**（IR 构建后）：对反射产出的 `TypeDecl` 做参数级编辑；被标记的类渲染时直接使用编辑后的 IR |
 | `assignType` | `ProbeAssignTypeEventJS` | 全局类型重定向：把某 Java 全限定名**处处**改写为自定义类型。IR 构建后应用（替换 SYMBOL 类型槽），TS（重渲染被触及类）与 Python 均生效 |
 | `addGlobal` | `ProbeAddGlobalEventJS` | 登记额外全局声明（名字+类型）。TS → `@manual/globals.d.ts`（`declare const Name: T;`）；Python → `nekojs/__init__.pyi` |
 | `snippets` | `ProbeSnippetEventJS` | 登记 VSCode `.code-snippets` 片段。当前仅 TS backend 消费（合并进 `nekojs/.vscode/nekojs.code-snippets`，probe 拥有的片段名替换，用户片段保留） |
 
-> `modifyType` / `assignType` 有监听器时，coordinator 会构建共享 IR（Python backend 恒需 IR）；两者皆无监听器且只跑 TS 时，IR 不构建，TS 走旧路径零回归。
+> 共享 IR 在任一选中 backend 需要（内置 TS/Python 均 requiresIr=true）或有 `modifyType`/`assignType` 监听器时构建一次，所有 backend 复用同一份（已含编辑）。
 
 类型入参（所有编辑/声明方法）接受：
 - **字符串**：含 `.` → Java 全限定名（SYMBOL）；否则 → 原始类型名（`"string"`/`"number"`/`"boolean"`/`"int"`…）
@@ -290,12 +291,13 @@ probe 生成后会把以下配置**幂等合并**进每个脚本目录的 `jscon
 |---|---|---|
 | `ProbeCoordinator` | `common/.../probe/` | 协调器：共享类收集（BFS）、按需共享 IR、事件触发、派发 backend、外部副作用 |
 | `ProbeBackendRegistry` | `common/.../probe/` | backend 按 `(语言, 名字)` 二维登记；lock 时冲突崩溃；命令解析与补全 |
-| `ProbeBackend` / `ProbeContext` | `common/.../probe/` | 单语言生成器接口（`generate`/`contributeEditorConfig`/`outputDir`/`requiresIr`）；共享上下文 |
-| `TypeScriptProbeBackend` | `common/.../probe/` | 内置 TS backend：`.d.ts` 全流程（旧 ClassDeclGenerator 路径 + IR 重渲染） |
+| `ProbeBackend` / `ProbeContext` | `common/.../probe/` | 单语言生成器接口（`render` 渲染到内存 + 默认 `generate` 原子提交/`contributeEditorConfig`/`outputDir`/`requiresIr`）；共享上下文 |
+| `ProbeBackendSelector` | `common/.../probe/` | `/nekojs probe` 的 backend 解析（语言默认/per-language 配置覆盖/全选/补全），三平台命令层共用 |
+| `ProbeOutputCommitter` | `common/.../probe/` | staging/backup 目录交换的唯一实现（恢复/提交/递归删除/render 产物路径校验） |
+| `TypeScriptProbeBackend` | `common/.../probe/` | 内置 TS backend：`.d.ts` 全流程（IR 唯一渲染路径） |
 | `PythonProbeBackend` | `common/.../probe/backend/python/` | 内置 Python backend：`.pyi` stub 包（`requiresIr=true`） |
-| `TypeReflector` / `TypeDecl` | `common/.../probe/ir/` | `Class<?>` → 声明 IR（getter/setter 推断镜像旧实现） |
-| `TypeScriptClassRenderer` | `common/.../probe/ir/` | `TypeDecl` → TS 类/接口/枚举块（modifyType 重渲染路径；getter 覆盖表） |
-| `ClassDeclGenerator` | `common/.../probe/` | 旧路径：Java 类 → TS 类声明 |
+| `TypeReflector` / `TypeDecl` | `common/.../probe/ir/` | `Class<?>` → 声明 IR（getter/setter 推断、`@Remap`/`@HideFromJS`、`@Doc` 注解文档） |
+| `TypeScriptClassRenderer` | `common/.../probe/ir/` | `TypeDecl` → TS 类/接口/枚举块（唯一渲染路径；getter 覆盖表） |
 | `IndexFileGenerator` | `common/.../probe/` | 每包的 `index.d.ts`、import 收集、声明缓存覆盖 |
 | `BindingDeclarationGenerator` | `common/.../probe/` | `@side-only/{side}/bindings/index.d.ts` |
 | `EventDeclarationGenerator` | `common/.../probe/` | `@side-only/{side}/events/index.d.ts` |
@@ -323,7 +325,7 @@ snapshot 包含：
 
 ### 绑定自带类型
 
-`registry.register("Foo", new FooJS())` —— probe 会反射 `FooJS` 的公共方法。要带 JSDoc，用编程式 `registerTypeDocs`（`TypeDocsRegister.register(...)` / `registerManualDeclaration(...)`，见 [插件开发](插件开发)）；注解式文档（`@Doc`/`@Param`）尚在规划中。
+`registry.register("Foo", new FooJS())` —— probe 会反射 `FooJS` 的公共方法。要带 JSDoc，直接在类/方法/参数上标注 `@Doc`/`@Param`/`@Return` 注解（`TypeReflector` 消费后生成进 JSDoc），或用编程式 `registerTypeDocs`（`TypeDocsRegister.register(...)` / `registerManualDeclaration(...)`，见 [插件开发](插件开发)）。
 
 ### 注册表字面量
 
@@ -337,32 +339,92 @@ snapshot 包含：
 
 `NekoCatalogPlatformProvider.snippets()` 提供 IDE 代码片段；脚本侧可用 `ProbeEvents.snippets` 追加。
 
-## 替换 / 新增 backend
+## 新增自定义 backend（开发者指南）
 
-第三方实现 `ProbeBackend` 并通过 `registerProbeBackends` 注册（内置 `typescript:builtin` / `python:builtin` 已占位，可用同语言不同名字**新增** backend）：
+内置 `typescript:builtin` / `python:builtin` 已占位；第三方用同语言不同 `name` **替换**实现，或用新语言 id **新增**一种产物（如 Lua、JSON 清单、文档站）。
+
+### 最小可用示例
+
+一个 backend 只需实现 `languageId()` / `name()` / `render(ctx)` 三个方法。下面是一个把收集到的类导出成 JSON 清单的完整例子：
+
+```java
+public final class JsonListBackend implements ProbeBackend {
+
+    @Override
+    public String languageId() {          // 语言 id：输出目录默认用它，命令也用它
+        return "json";
+    }
+
+    @Override
+    public String name() {                // 同语言内唯一；替换内置实现时换名字共存
+        return "list";
+    }
+
+    @Override
+    public Map<String, String> render(ProbeContext ctx) {
+        // 契约：返回「相对输出目录的路径（'/' 分隔）→ UTF-8 文本」；绝对不要写磁盘
+        StringBuilder sb = new StringBuilder("{\"classes\":[
+");
+        boolean first = true;
+        for (Class<?> c : ctx.collectedClasses()) {      // 共享 BFS 收集到的类（已按配置过滤）
+            if (!first) sb.append(",
+");
+            first = false;
+            sb.append("    {\"fqn\": \"").append(c.getName()).append("\"}");
+        }
+        sb.append("
+]}
+");
+        return Map.of("classes.json", sb.toString());
+    }
+}
+```
+
+在插件的 `registerProbeBackends` 钩子注册（见 [插件开发](插件开发)）：
 
 ```java
 @Override
 public void registerProbeBackends(ProbeBackendRegistry registry) {
-    registry.register(new MyBetterProbeBackend(), "my-addon");
+    registry.register(new JsonListBackend(), "my-addon");
 }
 ```
 
-**规则**：
+之后 `/nekojs probe json` 生成 `.neko_probe/json/classes.json`（`/nekojs probe json list` 精确指定，`/nekojs probe all` 也会带上它）。
+
+### render 契约（唯一必须实现的渲染方法）
+
+- 返回「相对输出目录的路径（`/` 分隔，如 `@package/net/minecraft/index.d.ts`）→ UTF-8 文本内容」；**不触碰磁盘**。
+- staging 落盘、原子提交、崩溃残留恢复、路径越界校验（拒绝绝对路径与 `..` 段）全部由接口的**默认 `generate()`** 统一负责——你不需要也不可能写错提交逻辑。
+- render 抛异常 → 该 backend 记为失败（消息进命令输出），旧输出自动完整保留。
+- 前置条件不满足（如缺数据）直接抛 `IllegalArgumentException`，消息会原样展示给用户。
+
+### 可选覆盖
+
+| 方法 | 默认 | 何时覆盖 |
+|---|---|---|
+| `requiresIr()` | `false` | 需要共享类型 IR（`ctx.ir()`，语言中性的 `TypeDecl` 列表，已含 `probe.modifyType`/`assignType` 编辑）时返回 `true`——内置 TS/Python 都走这条路 |
+| `priority()` | `0` | 同语言多 backend 时高者为 `/nekojs probe <语言>` 的默认 |
+| `outputDir(paths, config)` | `<baseDir>/<语言id>`，可被 `probe.toml [languages.<id>].outputDir` 覆盖 | 特殊目录布局 |
+| `contributeEditorConfig(...)` | 空 | 让 IDE 认识你的产物（合并进 jsconfig/pyrightconfig 等，幂等） |
+| `resetEditorConfig(...)` | 空 | `/nekojs probe reset_config` 时清理你写的编辑器配置 |
+| `generate(ctx)` | render + 原子提交 | **一般不要覆盖**——自管 staging/backup/恢复极易出错，仅极端特殊需求 |
+
+### 规则
+
 - 同一 `(语言, 名字)` 重复注册 → bootstrap lock 时**崩溃**（确定性冲突，列出所有注册者）。
-- 同语言多 backend 时，`/nekojs probe <语言>` 选 priority 最高者，其余用 `/nekojs probe <语言> <名字>` 指定。
-- 你的 TS backend 要遵守上面的模块布局约定，否则 `jsconfig.json` 路径失效。
+- 同语言多 backend 时，`/nekojs probe <语言>` 选 priority 最高者（`probe.toml [languages.<lang>].backend` 可指定），其余用 `/nekojs probe <语言> <名字>`。
+- 一次运行中两个选中 backend 的 outputDir 相同时，只跑第一个、其余跳过并告警（staging 整目录替换会互相吞产物；要区分目录用 `outputDir` 配置）。
+- 替换 TS 实现要遵守上面的模块布局约定，否则 `jsconfig.json` 路径失效。
 
 ## Probe 的当前局限
 
 > 这些是已知边界，列在这里让你知道。
 
-1. **`@Remap`/`@HideFromJS` 当前在 probe 不生效**：`ClassDeclGenerator` 用裸 `getDeclaredMethods()`，没走 `MemberVisibilityQuery`。计划修复（Phase A）。
-2. **JSDoc 覆盖少**：文档注解（`@Doc`/`@Param`）尚在规划中，当前靠编程式 `registerTypeDocs` 或 `ProbeEvents.modifyType` 的 `setDoc` 系列补 JSDoc。
-3. **事件 import 可能膨胀**：`EventDeclarationGenerator.collectImports` 递归无深度限制，可能拉进大量无关类（Phase C 修复）。
-4. **第三方类参数名退化**：NekoJS 各模块已在根 build.gradle 统一以 `-parameters` 编译，自身类的声明携带真实参数名；但未开 `-parameters` 的第三方 jar 与 JDK 类（标准 JDK 的 `java.*` class 文件不含 MethodParameters 属性）仍取不到参数名，`TypeReflector` 的 `isNamePresent` 兜底会把这类参数退化为 `arg0`/`arg1`…。
-5. **版本偏差**：probe 是手动触发的，新加 mod/注册内容后类型声明会过期，需重新 `/nekojs probe`。
-6. **Python stub 泛型展平**：类型变量渲染为 `Any`，不保留泛型参数关系（够日常补全，非完整类型）。
+1. **JSDoc 覆盖取决于注解覆盖**：`@Doc`/`@Param`/`@Return` 注解文档与 `@Remap`/`@RemapByPrefix`/`@HideFromJS` 名字/可见性语义均已实现（`TypeReflector` 直接消费，与运行时 Graal remapper 口径一致）；未标注的类靠编程式 `registerTypeDocs` 或 `ProbeEvents.modifyType` 的 `setDoc` 系列补 JSDoc。
+2. **事件 import 可能膨胀**：`EventDeclarationGenerator.collectImports` 递归无深度限制，可能拉进大量无关类（Phase C 修复）。
+3. **第三方类参数名退化**：NekoJS 各模块已在根 build.gradle 统一以 `-parameters` 编译，自身类的声明携带真实参数名；但未开 `-parameters` 的第三方 jar 与 JDK 类（标准 JDK 的 `java.*` class 文件不含 MethodParameters 属性）仍取不到参数名，`TypeReflector` 的 `isNamePresent` 兜底会把这类参数退化为 `arg0`/`arg1`…。
+4. **版本偏差**：probe 是手动触发的，新加 mod/注册内容后类型声明会过期，需重新 `/nekojs probe`。
+5. **Python stub 泛型展平**：类型变量渲染为 `Any`，不保留泛型参数关系（够日常补全，非完整类型）。
 
 ## 测试 probe
 
@@ -372,7 +434,7 @@ public void registerProbeBackends(ProbeBackendRegistry registry) {
 - `ProbeConfigTest` / `ProbeScanModeTest` —— probe.toml 解析与 SMART/FULL/NONE 扫描语义。
 - `ProbeOutputCompatibilityTest` / `LegacyProbeTreeTest` / `TypeScriptNoopIrGoldenTest` —— TS 产物兼容性、未编辑 IR 与旧路径逐字一致（golden）、getter 覆盖在 IR 重渲染路径生效。
 - `TypeScriptProbeBackendEditorConfigTest` / `FileEditorConfigContributorTest` —— jsconfig/pyrightconfig 幂等合并。
-- `ClassDeclGeneratorTest` / `ManagedApiDeclarationGeneratorTest` —— 类声明生成。
+- `ManagedApiDeclarationGeneratorTest` —— managed API 全局声明生成。
 - `api/event/EventBusJSHasListenersTest` —— `hasListeners()` 的 `EventBusBase.isEmpty()` 兜底分支（probe 用它在无监听器时跳过 IR 构建）。
 
 详见这些测试了解 probe 的可测边界。
