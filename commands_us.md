@@ -5,7 +5,7 @@
 <a id="wiki-section-1"></a>
 # Commands
 
-All NekoJS commands start with `/nekojs`. Except for `/nekojs browse`, every command needs operator permission (in single player, enable cheats).
+All server commands start with `/nekojs`. Fabric uses `/nekojs-browse` for its local file browser to avoid shadowing the server command tree; NeoForge keeps `/nekojs browse`. Other commands require operator permission (enable cheats in single player).
 
 <a id="wiki-section-2"></a>
 ## Common commands
@@ -19,7 +19,7 @@ All NekoJS commands start with `/nekojs`. Except for `/nekojs browse`, every com
 | `/nekojs view_all_errors` | Shows the full error list |
 | `/nekojs probe` | Generates type declarations for code completion |
 | `/nekojs hand` | Shows the held item's ID, components and tags; click to copy |
-| `/nekojs browse` | Opens the `nekojs` folder in your file manager |
+| Fabric: `/nekojs-browse`; NeoForge: `/nekojs browse` | Opens the `nekojs` folder in your file manager |
 
 <a id="wiki-section-3"></a>
 ## Reloading scripts
@@ -136,7 +136,8 @@ These commands manage the script packs in `nekojs/packs/`.
 | `/nekojs packs enable <pack>` / `disable <pack>` | Enables or disables a pack; reload afterwards to apply it |
 | `/nekojs packs status server` | Shows the current result for each pack |
 | `/nekojs packs plan server` | Previews load order and which files are skipped, without running anything |
-| `/nekojs trust <server address>` | Trusts a server so it can send script packs to your client |
+| `/nekojs trust <server address>` | Trust this host and port from a single-player world. The default port is 25565 |
+| `/nekojs untrust <server address>` | Remove trust and saved signing keys for this host and port |
 
 `<pack>` is usually written as `GLOBAL:name`, or `WORLD:name` for a pack inside a world. When the name is unique, the name alone also works.
 

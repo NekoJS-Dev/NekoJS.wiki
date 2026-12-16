@@ -59,14 +59,14 @@ To check it works:
 <a id="wiki-section-3"></a>
 ## Letting NekoJS find your plugin
 
-The plugin class must implement `NekoJSPlugin`, be a concrete class (not an interface or abstract class), and have a public no-argument constructor. Discovery differs by loader:
+Annotate a concrete `NekoJSPlugin` implementation with `@RegisterNekoJSPlugin` and give it a public no-argument constructor. Both loaders use the same annotation, but discover it in different places:
 
 | Loader | How to register |
 |---|---|
-| NeoForge | Annotate the class with `@RegisterNekoJSPlugin`; NekoJS scans all mods for it |
-| Fabric | Declare a `nekojs` entrypoint in `fabric.mod.json`. The annotation alone is not discovered |
+| NeoForge | NekoJS reads plugin annotations from FML mod scan data |
+| Fabric | Declare `nekojs` directly under `depends`, `recommends` or `suggests` in `fabric.mod.json`. NekoJS looks for annotated plugin classes in that mod’s own roots |
 
-The Fabric entrypoint snippet (merge it into your `fabric.mod.json`):
+Fabric checks mod metadata to choose which mods to scan. The annotation’s `requiredMods` only filters registration. Existing `nekojs` entrypoints still work without an annotation or a separate dependency declaration. Keep this entrypoint if you also target older NekoJS versions:
 
 ```json
 {
@@ -76,7 +76,7 @@ The Fabric entrypoint snippet (merge it into your `fabric.mod.json`):
 }
 ```
 
-To support both loaders, add both the annotation and the entrypoint. On Fabric, if the class also has the annotation, its `priority`, `requiredMods` and `clientOnly` are used; without it the priority is 1000.
+If both paths find the same class in the same mod, NekoJS uses the Fabric instance and registers it once. An unannotated entrypoint defaults to priority 1000. Fabric may construct the instance before NekoJS applies its filters, so keep client-only or optional dependency work out of the constructor.
 
 There are no rules for package names, class names or how many plugin classes one mod has.
 
@@ -97,7 +97,7 @@ There are no rules for package names, class names or how many plugin classes one
 | `clientOnly` | `false` | Load only on the client; skipped on a dedicated server |
 | `requiredMods` | `{}` | Load only when every listed mod is present; useful for integration plugins |
 
-Plugins with the same priority are ordered by fully qualified class name. The order is stable, but renaming the class changes it, so do not rely on it.
+Ties are ordered by fully qualified class name, then owner ID, both ascending. This orders the plugin list, not constructor calls.
 
 A skipped plugin (missing required mod or `clientOnly`) only logs at debug level. A plugin class that cannot be instantiated logs the error `Failed to instantiate plugin ...`.
 
@@ -142,7 +142,7 @@ See [Event extensions](event-extensions_us) for how to write them.
 |---|---|
 | `registerRecipeNamespaces(RecipeNamespaceRegister)` | Register the Java implementation behind `event.recipes.<namespace>.<method>(...)` |
 | `registerRecipeSchemas(RecipeSchemaRegister)` | Register or correct the field definitions of a recipe type |
-| `registerRecipeLifecycleHooks(RecipeLifecycleRegister)` | Register callbacks around recipe loading; the default wires up `beforeRecipeLoading` and `afterRecipes` |
+| `registerRecipeLifecycleHooks(RecipeLifecycleRegister)` | Register additional callbacks around recipe loading; `beforeRecipeLoading` and `afterRecipes` are always collected automatically by `RecipeLifecyclePoint` |
 
 Recipe schema priority, highest first: `event.registerSchema` in scripts > data-driven > plugins > automatic scanning.
 
@@ -151,11 +151,14 @@ Recipe schema priority, highest first: `event.registerSchema` in scripts > data-
 
 | Hook | Purpose |
 |---|---|
-| `registerScriptCompilers(ScriptCompilerRegistry)` | Register a new script language or file extension |
-| `registerScriptProperty(ScriptPropertyRegistry)` | Register a new script property (`// key: value`); see [Script properties](script-properties_us) |
+| `registerScriptCompilers(ScriptCompilerRegistrar)` | Register a new script language or file extension |
+| `registerScriptProperties(ScriptPropertyRegistry)` | Register a new script property (`// key: value`); see [Script properties](script-properties_us) |
 | `registerProbeBackends(ProbeBackendRegistry)` | Register a new declaration generator; see [Probe type generation](probe-type-generation_us) |
-| `modifyWorkspaceConfig(JSConfigModel, String)` | Edit each script folder's `jsconfig.json` before it is written |
-| `registerApiSurface(ApiContributionRegistry)` | Provide API surface metadata |
+| `modifyWorkspaceConfig(JSConfigModel, String)` | Edit each script folder's `jsconfig.json` before writing when the file is missing (existing files are preserved) |
+
+To register a frontend with a stable identity, call `registrar.registerFrontend(id, implementationRevision, languageId, extensions, compiler, semantics)` on `ScriptCompilerRegistrar` with an `IScriptCompiler` (all under `com.tkisor.nekojs.api.compiler`). Choose a unique lowercase namespaced ID and a nonempty implementation revision, and describe the source, output and additional capabilities with `FrontendSemantics`. The call registers one named and automatic candidate; do not additionally call a legacy registration method for it. Existing unnamed registrations remain automatic only. `replaceLanguage` can change automatic lookup without removing an explicitly registered name. See the installed authoring handbook's Script language pipelines guide for an example and built-in IDs.
+
+To contribute a check independently, override `registerScriptPreflights(ScriptPreflightRegistry)` and register a `ScriptPreflight`. Its immutable `Descriptor` specifies a unique check ID, revision, supported representations and dialects per `SOURCE` or `OUTPUT` stage, supported scopes, and required capabilities. The runtime-root worker can be called concurrently by Script Type owners: keep only thread-safe, pure analysis data and do not retain requests or schema state. Return findings normally; exceptions are provider failures. Registering a check does not schedule it.
 
 <a id="wiki-section-11"></a>
 ### Lifecycle callbacks
@@ -170,7 +173,7 @@ Recipe schema priority, highest first: `event.registerSchema` in scripts > data-
 | `beforeRecipeLoading(RecipeLifecycleContext)` | Before recipes load; you can edit the raw recipe JSON |
 | `afterRecipes(RecipeLifecycleContext)` | After all recipes have loaded |
 
-If you override `registerLifecycleHooks` or `registerRecipeLifecycleHooks` without calling the default implementation, the matching convenience callbacks are no longer called.
+`LifecyclePoint` and `RecipeLifecyclePoint` always register the convenience callbacks automatically before invoking `registerLifecycleHooks` or `registerRecipeLifecycleHooks`. Overriding either registration hook without calling `super` does not disconnect the convenience callbacks, and calling `super` does not register them twice.
 
 <a id="wiki-section-12"></a>
 ### Data and resource generation
@@ -227,11 +230,12 @@ registry.register(Binding.of("MyHelper", new MyHelperJS()), exposure -> exposure
 ```
 
 ```javascript
-import { MyHelper } from 'nekojs/api/version/myaddon'
+import { MyHelper } from 'nekojs/plugins/myaddon/api/version'
 ```
 
 - `myaddon` in the module path is the mod ID that owns the plugin, as reported by the loader.
-- `versioned()` exports to `nekojs/api/version/<modid>`; `stable()` exports to `nekojs/api/stable/<modid>`. Choose exactly one.
+- `versioned()` exports to `nekojs/plugins/<modid>/api/version`; `stable()` exports to `nekojs/plugins/<modid>/api/stable`. Choose exactly one. The Binding category remains `version`; event groups use separate custom virtual modules such as `nekojs:event/versioned/<modid>`.
+- Migrate old `nekojs/api/version/<modid>` and `nekojs/api/stable/<modid>` Binding imports to those owner-first paths. Those old Binding routes are not aliases. Official Binding modules (`nekojs/api/version`, `nekojs/api/stable`) and ordinary global Binding behavior are unchanged. This Binding migration is separate from the event virtual-module routes.
 - `stable()` rejects public types that expose Minecraft or loader classes. A class that must expose native types needs `@ScriptNativeBridge` to pass.
 - This form does **not** also create a global variable.
 - A missing mod owner, an invalid export name or a duplicate export fails with `NEKO-4057`.
@@ -322,9 +326,12 @@ The built-in hand-written declarations live in `NekoCommonManualDeclarations` an
 <a id="wiki-section-17"></a>
 ## Custom extension points
 
-If your plugin should let **other plugins** register things with it (for example, you provide a machine framework and other mods register machines), define your own extension point. It uses the same mechanism as NekoJS's built-in hooks.
+If your plugin should let **other plugins** register things with it (for example, you provide a machine framework and other mods register machines), define your own extension point. It uses the same mechanism as NekoJS's built-in hooks. All six extension-point SPI types (`NekoExtensionPoint`, `NekoExtensionContext`, `NekoExtensionHandle`, `NekoExtensionProvider`, `NekoExtensionRegistry`, and `Sealable`) live in `com.tkisor.nekojs.api.plugin`, with no dependency on `com.tkisor.nekojs.core.plugin`.
 
 ```java
+import com.tkisor.nekojs.api.NekoJSPlugin;
+import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
+
 public final class MachinesPoint {
     public static final String ID = "myaddon:machines";
 
@@ -333,25 +340,29 @@ public final class MachinesPoint {
         default void registerMachines(MachineCollector collector) {}
     }
 
-    public static final NekoPluginExtensionPoint<Contributor, MachineCollector, List<Machine>> POINT =
-            NekoPluginExtensionPoint.<Contributor, MachineCollector, List<Machine>>builder(ID, Contributor.class)
-                    .merge(MergePolicy.append())
+    public static final NekoExtensionPoint<List<Machine>> POINT =
+            NekoExtensionPoint.builder(ID, Contributor.class)
                     .initializer(ctx -> new MachineCollector())
                     .collector(Contributor::registerMachines)
-                    .finish(MachineCollector::snapshot)
+                    .finisher(MachineCollector::snapshot)
                     .build();
 }
 ```
 
-The plugin that defines the point also implements `NekoPluginExtensionProvider` and registers it in `registerPluginExtensionPoints`:
+The plugin that defines the point also implements `NekoExtensionProvider` and registers it in `registerPluginExtensionPoints`:
 
 ```java
+import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
+import com.tkisor.nekojs.api.plugin.NekoExtensionHandle;
+import com.tkisor.nekojs.api.plugin.NekoExtensionProvider;
+import com.tkisor.nekojs.api.plugin.NekoExtensionRegistry;
+
 @RegisterNekoJSPlugin
-public class MyAddonPlugin implements NekoPluginExtensionProvider {
-    private static NekoPluginExtensionHandle<List<Machine>> machines;
+public class MyAddonPlugin implements NekoExtensionProvider {
+    private static NekoExtensionHandle<List<Machine>> machines;
 
     @Override
-    public void registerPluginExtensionPoints(NekoPluginExtensionRegistry registry) {
+    public void registerPluginExtensionPoints(NekoExtensionRegistry registry) {
         machines = registry.register(MachinesPoint.POINT);
     }
 
@@ -363,14 +374,16 @@ public class MyAddonPlugin implements NekoPluginExtensionProvider {
 
 Rules:
 
-- `initializer`, `collector`, `merge` and `finish` are all required; if one is missing, `build()` throws `IllegalStateException`.
-- `merge` has no default. Choose a conflict policy: `append()`, `firstWin()`, `overrideWarn()` or `failFast()`.
-- The ID must be globally unique, including against the built-in `nekojs:*` IDs; a duplicate throws `IllegalArgumentException`. Use `<your modid>:<name>`.
-- Extension points can only be registered inside `registerPluginExtensionPoints`; registering later throws `IllegalStateException`.
-- If you need another point's result, declare it with `dependsOn(...)`.
+- `NekoExtensionPoint.builder(id)` collects from every `NekoJSPlugin`; `NekoExtensionPoint.builder(id, Contributor.class)` narrows collection to plugins matching that subtype.
+- Optional configuration methods are chained on the immutable builder before `initializer(...)`: `dependsOn(...)` and `dependsOnOptional(...)` (both accept `NekoExtensionPoint<?>` instances or ID strings), `clientOnly()`, and `enabledWhen(Predicate<NekoExtensionContext>)`.
+- The three-stage collection pipeline is enforced in order at compile time: `.initializer(...)` → `.collector(...)` → `.finisher(...)` → `.build()`. All three stages are required—always provide an explicit `finisher` (pass `Function.identity()` to publish the accumulator as-is).
+- Conflict handling belongs to the accumulator itself: a keyed accumulator decides in its own registration method whether a duplicate wins, warns, or throws; there is no per-point merge policy switch. If the accumulator implements `Sealable`, `seal()` runs immediately after the finisher returns.
+- The ID must be globally unique (including against the 15 built-in `nekojs:*` IDs) and non-blank; a duplicate throws `IllegalArgumentException`. Use `<your modid>:<name>`.
+- Extension points can only be registered inside `registerPluginExtensionPoints`; registering after freeze throws `IllegalStateException`.
+- To read an earlier point's finished product inside `initializer(ctx)`, declare `dependsOn(...)` (or `dependsOnOptional(...)` when the target may be absent) and call `ctx.result(...)` or `ctx.resultOrThrow(...)`. Out-of-order reads fail fast with `IllegalStateException`.
 - `MachineCollector` and `Machine` are your own types, not NekoJS API.
 
-Each built-in hook corresponds to an `XxxPoint` in the `com.tkisor.nekojs.core.plugin` package. Overriding the `NekoJSPlugin` hook and implementing the matching `XxxPoint.Contributor` interface have exactly the same effect.
+Each built-in hook corresponds to an `XxxPoint` in the `com.tkisor.nekojs.core.plugin` package (all 15 built-in points are registered by `NekoBuiltinPointsPlugin`). Overriding the `NekoJSPlugin` hook and implementing the matching `XxxPoint.Contributor` interface have exactly the same effect.
 
 <a id="wiki-section-18"></a>
 ## Cross-platform plugins
@@ -383,16 +396,31 @@ Each built-in hook corresponds to an `XxxPoint` in the `com.tkisor.nekojs.core.p
 <a id="wiki-section-19"></a>
 ## Gradle dependencies
 
-NekoJS does not publish Maven artifacts yet, so plugins depend on the NekoJS release jar directly. Graal comes from CurseMaven:
+NekoJS does not publish Maven artifacts yet, so plugins depend on the matching NekoJS release jar directly. Both loaders require GraalMC 25.5.0 or later. Use Modrinth Maven for NeoForge; Fabric can use CurseMaven:
 
 ```groovy
 repositories {
-    maven { url = "https://cursemaven.com" }
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = "Modrinth"
+                url = "https://api.modrinth.com/maven"
+            }
+        }
+        filter { includeGroup("maven.modrinth") }
+    }
+    // Used only by the Fabric alternative below.
+    maven {
+        url = "https://cursemaven.com"
+        content { includeGroup("curse.maven") }
+    }
 }
 
 dependencies {
-    // Graal 25.1.3.7. File 8762962 is the NeoForge build; use 8762963 for Fabric.
-    compileOnly "curse.maven:graal-1504336:8762962"
+    // NeoForge: GraalMC 25.5.0.
+    compileOnly "maven.modrinth:bjcrgPcA:O8qtoV6d"
+    // Fabric: replace the NeoForge dependency with this CurseForge file.
+    // compileOnly "curse.maven:graal-1504336:9555615"
     // The NekoJS release jar for your Minecraft version and loader.
     compileOnly files("libs/nekojs-<version>.jar")
 }
@@ -407,7 +435,7 @@ The built-in features are spread over several plugins that make good references:
 
 - `common/.../core/plugin/NekoCommonBuiltinPlugin.java`: platform-neutral bindings, compilers, script properties and type docs.
 - `src/main/java/.../core/NekoJSCorePlugin.java`: Minecraft-facing bindings, adapters and events.
-- `NekoBuiltinPointsPlugin`: registers all built-in extension points.
+- `NekoBuiltinPointsPlugin`: registers all 15 built-in extension points.
 - Fabric also has `FabricCorePlugin`.
 
 Next steps:

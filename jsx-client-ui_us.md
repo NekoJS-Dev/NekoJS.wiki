@@ -7,7 +7,7 @@
 
 Build Minecraft screens with JSX: buttons, text fields, sliders, tabs, dialogs, even a desktop with several windows. You describe what the screen looks like and how its state changes. NekoJS handles layout, drawing, focus, and mouse and keyboard input.
 
-> **Available on NeoForge 26.1.2 and 26.2.0 only.** UI scripts go in `client_scripts/` and use the global `ClientUI` object. Fabric, NeoForge 1.21.1 and dedicated servers have no `ClientUI`. See [Platform and compatibility](platform-compatibility_us).
+> **Available on NeoForge 26.1.2, 26.2.0, 26.3.0 and 26.4.0 only.** UI scripts go in `client_scripts/` and use the global `ClientUI` object. Fabric, NeoForge 1.21.1 and dedicated servers have no `ClientUI`. See [Platform and compatibility](platform-compatibility_us).
 
 <a id="wiki-section-2"></a>
 ## Setup
@@ -866,6 +866,8 @@ JSX screens suit settings pages, forms and lists, anything you click and type in
 HUD and world drawing are per-frame callbacks. You handle coordinates yourself, and there is no layout or input:
 
 ```javascript
+import { ClientEvents } from "nekojs:event/versioned";
+
 ClientEvents.hud(painter => {
   painter.rect(8, 8, 120, 18, 0xB020252B)
   painter.text('Quest in progress', 14, 14, 0xFFFFFFFF)

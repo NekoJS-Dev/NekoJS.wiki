@@ -85,13 +85,13 @@ A standalone stdio helper reads the documentation and snapshot from the game's l
 You need:
 
 - **Java 21 or newer**.
-- The `nekojs-1.1.0-preview3-authoring-stdio.jar` matching your NekoJS version. It is not a mod; do not put it in `mods/`. In a source build, `:common:authoringStdioJar` produces it in `common/build/libs/`.
+- The `nekojs-1.2.0-beta-1-authoring-stdio.jar` matching your NekoJS version. It is not a mod; do not put it in `mods/`. In a source build, `:common:authoringStdioJar` produces it in `common/build/libs/`.
 - To have started the game at least once and run `/nekojs probe` successfully.
 
 The launch command:
 
 ```sh
-java -jar /absolute/path/nekojs-1.1.0-preview3-authoring-stdio.jar --game-dir /absolute/game/directory
+java -jar /absolute/path/nekojs-1.2.0-beta-1-authoring-stdio.jar --game-dir /absolute/game/directory
 ```
 
 In your AI tool's `mcpServers` settings:
@@ -101,7 +101,7 @@ In your AI tool's `mcpServers` settings:
   "mcpServers": {
     "nekojs": {
       "command": "java",
-      "args": ["-jar", "/absolute/path/nekojs-1.1.0-preview3-authoring-stdio.jar", "--game-dir", "/absolute/game/directory"]
+      "args": ["-jar", "/absolute/path/nekojs-1.2.0-beta-1-authoring-stdio.jar", "--game-dir", "/absolute/game/directory"]
     }
   }
 }
@@ -295,6 +295,8 @@ Try them in a test world, one scenario at a time. Put server examples in `nekojs
 Put this code in `nekojs/server_scripts/authoring-examples/player-login.js`, run `/nekojs reload`, then leave and log in again:
 
 ```javascript
+import { PlayerEvents } from "nekojs:event/versioned";
+
 // Place in server_scripts. The callback runs for future logins, not existing players.
 PlayerEvents.loggedIn(event => {
     event.entity.sendMessage("Welcome to NekoJS!");
@@ -309,6 +311,8 @@ You receive `Welcome to NekoJS!` when you log in; players already online do not.
 This example replaces the vanilla stick recipe, so use a test world. Put it in `nekojs/server_scripts/authoring-examples/recipes.js`:
 
 ```javascript
+import { ServerEvents } from "nekojs:event/versioned";
+
 // Use a disposable world: this replaces the vanilla stick recipe.
 ServerEvents.recipes(event => {
     event.remove({ id: "minecraft:stick" });

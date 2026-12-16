@@ -5,7 +5,7 @@
 <a id="wiki-section-1"></a>
 # 命令
 
-所有 NekoJS 命令都以 `/nekojs` 开头。除了 `/nekojs browse`，其他命令都需要管理员权限（单人游戏里打开作弊即可）。
+服务端命令都以 `/nekojs` 开头。Fabric 的本地浏览命令使用独立的 `/nekojs-browse`，避免遮蔽服务端命令；NeoForge 仍使用 `/nekojs browse`。除浏览命令外，其他命令都需要管理员权限（单人游戏里打开作弊即可）。
 
 <a id="wiki-section-2"></a>
 ## 常用命令
@@ -19,7 +19,7 @@
 | `/nekojs view_all_errors` | 查看完整的错误列表 |
 | `/nekojs probe` | 生成代码补全用的类型声明 |
 | `/nekojs hand` | 查看手上物品的 ID、组件和标签，可点击复制 |
-| `/nekojs browse` | 在文件管理器里打开 `nekojs` 文件夹 |
+| Fabric: `/nekojs-browse`；NeoForge: `/nekojs browse` | 在文件管理器里打开 `nekojs` 文件夹 |
 
 <a id="wiki-section-3"></a>
 ## 重新加载脚本
@@ -136,7 +136,8 @@
 | `/nekojs packs enable <包>` / `disable <包>` | 启用或停用一个包，之后需要 reload 才生效 |
 | `/nekojs packs status server` | 查看每个包当前的运行结果 |
 | `/nekojs packs plan server` | 预览加载顺序和哪些文件会被跳过，不会真正执行 |
-| `/nekojs trust <服务器地址>` | 信任一个服务器，允许它把脚本包发给你的客户端 |
+| `/nekojs trust <服务器地址>` | 在单人世界里信任指定地址和端口。省略端口时使用 25565 |
+| `/nekojs untrust <服务器地址>` | 移除这个地址和端口的信任记录及签名公钥 |
 
 `<包>` 一般写成 `GLOBAL:包名`，世界里的包写 `WORLD:包名`。名字不会重复时也可以只写包名。
 

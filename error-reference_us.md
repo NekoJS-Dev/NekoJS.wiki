@@ -48,7 +48,7 @@ Codes such as `CONTROL_DISABLED` and `INDEX_UNAVAILABLE` returned by the AI quer
 | `NEKO-1006` | startup reload is not transactional | STARTUP registers items, blocks and entities that cannot be safely rolled back. Chinese log text: 脚本重载为非事务式语义 |
 | `NEKO-1008` | transactional script reload failed | The failed reload is discarded; the previous scripts stay in use. Chinese log text: 脚本事务重载失败，候选 generation 已关闭，active 环境保持不变 |
 | `NEKO-1013` | script pack state update or temporary cleanup failed | — |
-| `NEKO-1014` | script pack state unreadable; discovery uses manifest default | — |
+| `NEKO-1014` | script pack state unreadable, pack disabled until repaired | Repair the original state file and rescan. A missing file uses the manifest default. |
 | `NEKO-1016` | versioned pack descriptor or entry validation rejected | — |
 | `NEKO-1017` | package activation, capability, operation or resource release rejected/failed | — |
 | `NEKO-1018` | package author tool or embedded content admission failed | — |
@@ -59,6 +59,13 @@ Codes such as `CONTROL_DISABLED` and `INDEX_UNAVAILABLE` returned by the AI quer
 | `NEKO-1023` | authoring live control requires server owner thread | The live AI action did not run on the right thread |
 | `NEKO-1024` | authoring live server runtime is no longer current | The server or client stopped or changed; the old action does not continue in the new world |
 | `NEKO-1025` | script property rejected; previous value or default retained | The warning gives the file, line and reason |
+| `NEKO-1026` | named frontend registration or metadata rejected | Check the ID, revision, implementation and semantics; register before plugin bootstrap freezes the registry |
+| `NEKO-1027` | explicit frontend selection rejected | Check the requested ID against the candidates for that extension; there is no automatic fallback |
+| `NEKO-1028` | script preflight contract rejected | Check the provider ID, supported stage, input dialect, scope and required capabilities |
+| `NEKO-1029` | script preflight provider failed | Provider setup, execution or cleanup failed; inspect the named provider, phase and original cause |
+| `NEKO-1030` | engine configuration or pipeline selection rejected | Script initialization stops; check the engine config path, extension, requested ID or compatibility detail; also check for overlapping Probe outputs or managed `.old` and `.staging` trees, then restart |
+| `NEKO-1031` | finding from a third-party script preflight check | Reports the provider, phase, scope and rule; ordinary findings do not stop scripts |
+| `NEKO-1032` | engine-selected Probe generation rejected | Check `probe.toml` for invalid paths or overlap between outputs or managed `.old` and `.staging` trees; the run does not write declarations |
 
 <a id="wiki-section-5"></a>
 ## Log output limit
@@ -76,12 +83,14 @@ NekoJS does not stop a script for running too long. An infinite loop or an `awai
 
 | Code | English summary | Details |
 |---|---|---|
-| `NEKO-3010` | persistent data sync skipped because the payload exceeds the limit | — |
+| `NEKO-3010` | PData snapshot exceeds the byte limit, clearing the client view | Reduce visible data or mark fields server-only |
 | `NEKO-3011` | server Item/Block modification sync rejected | — |
 | `NEKO-3012` | dynamic registry message delivery failed | — |
 | `NEKO-3013` | dynamic registry configuration failed; connection disconnected | — |
 | `NEKO-3014` | malformed dynamic registry message or reply dropped | — |
 | `NEKO-3015` | dynamic registry sync reply could not be sent | — |
+| `NEKO-3016` | client script pack distribution rejected | Check client file paths and dependencies, then sign the client content again with sign-client |
+| `NEKO-3017` | script pack cache negotiation failed | The exchange timed out or the cache changed during sync. Reconnect and check both logs if the issue persists. |
 
 <a id="wiki-section-7"></a>
 ## Registration and bindings
@@ -136,7 +145,7 @@ NekoJS does not stop a script for running too long. An infinite loop or an `awai
 | `NEKO-4054` | Item component string conversion failed | — |
 | `NEKO-4055` | Authoring query or transport request rejected | The response code and JSON path give the exact reason |
 | `NEKO-4056` | Resource ID conversion rejected | Strict resource syntax or a real native ID is required; legacy `ID.of` parsing is unchanged |
-| `NEKO-4057` | API module publication or access rejected | Check the mod owner, exposure target, export name, public type, event allowlist and script type |
+| `NEKO-4057` | API publication, access or event callback rejected | Check the mod owner, exposure target, export name, public types (including portable payload/dispatch-key types), nonempty configured per-event publication targets, exact script scope and callable listener; projected callbacks must not return a Promise |
 | `NEKO-4060` | Script options rejected | Unknown fields, wrong types or out-of-range values reject the registration |
 | `NEKO-4061` | Post-effect builder rejected | The builder was used after its callback ended, or its settings are invalid; the declaration does not apply |
 | `NEKO-4062` | Render registration rejected | Invalid arguments, callback or metadata |
@@ -144,6 +153,16 @@ NekoJS does not stop a script for running too long. An infinite loop or an `awai
 | `NEKO-4064` | Script output declaration rejected | A method's declared TypeScript return type is blank |
 | `NEKO-4065` | Script output view rejected | The view must be an implemented public non-generic interface |
 | `NEKO-4066` | Probe declaration retained with incomplete public members | A missing optional public signature prevents reflecting the full method list. Other members stay; see `incompleteMembers` |
+| `NEKO-4067` | Native entity conversion or access rejected | Use a native entity or a native-backed stable view in its synchronous callback |
+| `NEKO-4070` | Stage identifier, player reference or handle mutation rejected | Blank or invalid stage name, player UUID or notification option, or a write was called on a read-only client stage handle |
+| `NEKO-4071` | Stage customization or gate declaration rejected | Duplicate customization or gate rule ID, non-positive temporary ticks, unknown scope or target, empty target set, invalid region/age/level bounds, or a closed builder |
+| `NEKO-4072` | Stage persistence read or write failed | Corrupt JSON, invalid stage file schema or I/O failure under `<world>/nekojs/stages/` |
+| `NEKO-4074` | STARTUP registry selector rejected | The selector is invalid or the registry is not open on this Minecraft version and loader |
+| `NEKO-4075` | STARTUP registry event operation rejected | Check the entry ID, type name, final builder callback or supplier. The Event Object is read-only |
+| `NEKO-4076` | STARTUP registry builder factory missing | The selected registry has no default builder, or the named builder is unavailable for that registry |
+| `NEKO-4077` | Native registry missing in the Fabric registration window | A declared registry was unavailable when Fabric tried to commit. Check its native creation and loader timing |
+| `NEKO-4078` | STARTUP registry entry rejected during native registration | Check the registry, entry ID and cause in the log. For `createCustom`, check what the supplier returns |
+| `NEKO-4079` | Staged STARTUP registry entries left undelivered | The loader did not deliver the staged entries. Staging from a previous boot is discarded |
 | `NEKO-4090` | Mixin preparation/restart required or declaration/library rejected | First check `[mixinjs] enabled` in the engine config (off by default) and fully restart after changing it; also restart after a successful preparation. Otherwise check the cache, loader acceptance, target environment, method descriptor and options. See [MixinJS troubleshooting](mixinjs_us#wiki-mixinjs-troubleshooting) |
 | `NEKO-4091` | Mixin callback authority or bridge ownership rejected | Use a locally trusted candidate and callback file; another running instance cannot take over the bridge |
 | `NEKO-4092` | Native hook bypassed or callback decision discarded | Check the thread, synchronous return value, control object lifetime and type conversion |
@@ -157,6 +176,7 @@ NekoJS does not stop a script for running too long. An infinite loop or an `awai
 | `NEKO-5001` | could not convert value to JSON | Chinese log text: 无法转换为 JSON |
 | `NEKO-5002` | JSON must be an object | Chinese log text: JSON 必须是对象 |
 | `NEKO-5003` | unknown recipe filter key | — |
+| `NEKO-5004` | Skipped unreadable or invalid recipe type definition | Check the JSON and field definitions in the logged `recipe_types` resource. |
 | `NEKO-5200` | selected recipe method threw a checked exception; no overload or schema fallback | — |
 | `NEKO-5201` | selected recipe method is inaccessible; invocation rejected | — |
 | `NEKO-5202` | native type adapter acceptance or conversion failed; original cause preserved, not an overload mismatch | — |
@@ -272,6 +292,8 @@ The codes below come from the NekuJS addon. They appear only when it is installe
 | `NEKO-5365` | expected a resource identifier | — |
 | `NEKO-5366` | wrapped list size is outside bounds | — |
 | `NEKO-5367` | structured conversion requires the caller active Graal context | — |
+| `NEKO-5368` | invalid PData value or list | Check list element types, nulls, cycles, depth and node count |
+| `NEKO-5369` | invalid entity PData sync policy | Check the audience, entity type and tick interval |
 
 NekuJS also uses `NEKO-4190`–`NEKO-4287` and `NEKO-5280`–`NEKO-5305`; those messages are self-explanatory English.
 

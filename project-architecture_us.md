@@ -14,8 +14,10 @@ It starts with one example that touches every part, then covers each module.
 
 Take this code in `server_scripts/recipes.py`:
 
+The Python example uses the local `event_bridge.js` re-export from [Python scripts](python-scripts_us#wiki-section-4); the editor-only `from nekojs import ...` cannot import event modules.
+
 ```python
-from nekojs import ServerEvents
+from event_bridge import ServerEvents
 
 def add_recipes(event):
     event.shapeless('minecraft:dirt', ['minecraft:sand'])
@@ -25,7 +27,7 @@ ServerEvents.recipes(add_recipes)
 
 From game start to a working recipe, it goes through these steps:
 
-1. **Plugin discovery**: the loader entry finds every `@RegisterNekoJSPlugin` plugin, including the built-in `PythonTranspilerPlugin`.
+1. **Plugin discovery**: each loader finds eligible plugins, including the built-in `PythonTranspilerPlugin` marked with `@RegisterNekoJSPlugin`.
 2. **Plugin Runtime**: `NekoPluginBootstrap` collects plugin contributions one Extension Point at a time and produces an immutable `NekoPluginRuntime`. This is where `PythonTranspilerPlugin` registers `.py` with `PythonToJsCompiler` through `ScriptCompilersPoint`, and where the `ServerEvents` Event Group and all Bindings are collected.
 3. **Runtime root**: `NekoRuntimeRoot` creates one `ScriptManager` per Script Type and owns the shared Graal `Engine`, the sandbox factory and the module cache.
 4. **Compile**: `ScriptManager` finds `recipes.py` and hands it to `PythonToJsCompiler` by extension, which returns JavaScript plus a source map.
@@ -90,8 +92,11 @@ Built-in features and third-party plugins use the same extension mechanism. Here
 public final class PythonTranspilerPlugin implements NekoJSPlugin, ScriptCompilersPoint.Contributor {
 
     @Override
-    public void registerScriptCompilers(ScriptCompilerRegistry registry) {
-        registry.registerLanguage("python", Set.of(".py"), new PythonToJsCompiler());
+    public void registerScriptCompilers(ScriptCompilerRegistrar registrar) {
+        registrar.registerFrontend("nekojs:python", "1", "python", Set.of(".py"),
+                new PythonToJsCompiler(),
+                new FrontendSemantics(new FrontendSemantics.Input(FrontendSemantics.SOURCE_TEXT, "nekojs:python"),
+                        FrontendSemantics.JAVASCRIPT_OUTPUT, Set.of(FrontendSemantics.PYTHON_AUTHORING)));
     }
 }
 ```
@@ -104,20 +109,20 @@ public final class PythonTranspilerPlugin implements NekoJSPlugin, ScriptCompile
 | Loader | How plugins are found |
 |---|---|
 | NeoForge | `NeoForgePluginLoader` scans FML annotation data for every `@RegisterNekoJSPlugin` class |
-| Fabric | `FabricPluginLoader` registers a fixed list of built-in plugins, then reads `nekojs` entrypoints declared in `fabric.mod.json` |
+| Fabric | `FabricPluginLoader` reads plugin annotations from NekoJS and loaded mods that directly depend on, recommend or suggest `nekojs`. It also accepts `nekojs` entrypoints |
 
-Fabric has no classpath-wide annotation scan. When you add a built-in plugin without a platform guard, also add it to the built-in list in `FabricPluginLoader`, or it won't load on Fabric.
+Both loaders use the same annotation for the built-in Python plugin. There is no separate list of Fabric plugin classes to maintain. For third-party declarations, see [Plugin development](plugin-development_us).
 
-The discovered classes go to `NekoJSBasePluginManager`, which filters them by `clientOnly` and `requiredMods`, instantiates them, and sorts them by `priority`, highest first (default 1000).
+Both loaders use `NekoJSBasePluginManager`. Discovered classes are instantiated after the `clientOnly` and `requiredMods` checks; Fabric entrypoints supply existing instances. Plugins are ordered by descending `priority` (default 1000).
 
 <a id="wiki-section-7"></a>
 ### Bootstrap
 
-`NekoPluginBootstrap` works one Extension Point at a time. For each point it creates an accumulator, lets every plugin contribute, runs the finisher to produce and freeze the result, then moves to the next point.
+`NekoPluginBootstrap` works one Extension Point at a time. For each point it checks `isEnabled(context)` on `NekoExtensionPoint` for the current environment, then calls `collect(plugins, context)` to run the full lifecycle: initialize the accumulator, let each matching plugin contribute, run the finisher to produce the result, call `seal()` immediately when the accumulator implements `Sealable`, and publish the product before moving to the next point. Publicly, `NekoExtensionPoint` exposes only `id()`, `dependencies()`, `optionalDependencies()`, and the semantic execution methods `isEnabled(context)` and `collect(plugins, context)`; its internal callbacks stay encapsulated.
 
-- **Built-in points come first.** `NekoBuiltinPointsPlugin` is the full list of built-in Extension Points. Bootstrap constructs it directly and runs it first, regardless of plugin priority. Adding a built-in Extension Point means one self-contained `XxxPoint` file plus one line in that list.
-- **Points can depend on each other.** A later point can read an earlier point's result. When bootstrap freezes the point list it sorts the points by dependency; a cycle or a dependency on an unregistered point fails immediately.
-- **Third parties can define their own points.** Implement `NekoPluginExtensionProvider`, register a `NekoPluginExtensionPoint` in `registerPluginExtensionPoints`, and read the result from the returned handle after bootstrap. See [Plugin development](plugin-development_us).
+- **Registration order is separate from collection order.** Bootstrap constructs `NekoBuiltinPointsPlugin` directly so all 15 built-in Extension Points are **registered** first (regardless of plugin priority), followed by third-party providers. The **actual collection order**, however, is determined entirely by the `dependsOn` and registered `dependsOnOptional` dependency graph (for example, platform `nekojs:registry_types` finishes before built-in `nekojs:type_docs`), with registration order acting only as a deterministic tie-breaker at the same topological level. Adding a built-in Extension Point means one self-contained `XxxPoint` file plus one line in that list.
+- **Points can depend on each other.** A later point can read an earlier point's product inside its `initializer` through `NekoExtensionContext` (`result(...)` / `resultOrThrow(...)`). When bootstrap freezes the point list, it sorts points topologically using `dependsOn` and any registered `dependsOnOptional` targets; a cycle, a missing required dependency, or an out-of-order read fails immediately.
+- **Third parties can define their own points.** All 6 Extension Point SPI types (`NekoExtensionPoint`, `NekoExtensionContext`, `NekoExtensionHandle`, `NekoExtensionProvider`, `NekoExtensionRegistry`, and `Sealable`) live in `com.tkisor.nekojs.api.plugin`, with no dependency on `core.plugin`. Implement `NekoExtensionProvider`, register a `NekoExtensionPoint<R>` inside `registerPluginExtensionPoints(NekoExtensionRegistry)`, and read the result from the returned `NekoExtensionHandle<R>` after bootstrap. See [Plugin development](plugin-development_us).
 
 All results end up in `NekoPluginRuntime`. It is bootstrapped once per process and is read-only afterwards. Ordinary reload only switches script generations and never bootstraps the Plugin Runtime again, so plugin products (Bindings, adapters, Event Groups, compilers and so on) stay the same across reloads.
 
@@ -169,7 +174,7 @@ Modules:
 
 Interfaces live in `api/event/`; implementations live in `eventbus/`.
 
-- **`EventGroup`**: a named Event Group, such as `ServerEvents`. Declare events with `group.server("name", EventClass)`, `client(...)` or `startup(...)`.
+- **`EventGroup`**: a named Event Group, such as `ServerEvents`. Plain `group.server("name", EventClass)`, `client(...)` and `startup(...)` factories, including keyed overloads, default to versioned publication. A configuration callback selects only its explicit targets and cannot be empty; unconfigured `add` stays private. Both `stable()` and `versioned()` return the same Scope with optional `.view(Class, Function)` and exact `.scriptTypes(...)`.
 - **`EventBus` / `CancellableEventBus` / `DispatchEventBus`**: the three bus kinds. The dispatch bus routes by key, such as an item or block id.
 - **`EventBusJS`**: the script-facing `ProxyExecutable` that lets scripts write `ServerEvents.recipes(cb)`.
 - **Loader bridges**: `EventBusForgeBridge` connects events on a NeoForge `IEventBus` to `EventBusJS`; Fabric uses `FabricEventBusBridge` for Fabric callbacks.

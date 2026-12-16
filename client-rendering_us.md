@@ -14,13 +14,13 @@ Everything here redraws every frame, which suits displaying information. For int
 <a id="wiki-section-2"></a>
 ## What each platform supports
 
-| Feature | NeoForge 1.21.1 | NeoForge 26.1.2 | NeoForge 26.2.0 | Fabric 26.x |
-|---|---|---|---|---|
-| `ClientEvents.hud` / `screenRender`: draw on the HUD and screens | Yes | Yes | Yes | Yes |
-| `ClientEvents.hudRender`: named HUD renderers | Yes | Yes | Yes | No |
-| `ClientEvents.worldRender`: outlines in the world | Yes | Yes | Yes | No |
-| `ClientEvents.postEffects` / `PostEffects`: post effects | Yes (legacy format) | Yes | Yes | No |
-| `KeyBindEvents`: custom key bindings | No | Yes | Yes | Yes |
+| Feature | NeoForge 1.21.1 | NeoForge 26.1.2–26.4.0 | Fabric 26.x |
+|---|---|---|---|
+| `ClientEvents.hud` / `screenRender`: draw on the HUD and screens | Yes | Yes | Yes |
+| `ClientEvents.hudRender`: named HUD renderers | Yes | Yes | No |
+| `ClientEvents.worldRender`: outlines in the world | Yes | Yes | No |
+| `ClientEvents.postEffects` / `PostEffects`: post effects | Yes (legacy format) | Yes | No |
+| `KeyBindEvents`: custom key bindings | No | Yes | Yes |
 
 Check [Platforms and compatibility](platform-compatibility_us) before copying an example to another loader.
 
@@ -30,6 +30,8 @@ Check [Platforms and compatibility](platform-compatibility_us) before copying an
 Create `nekojs/client_scripts/painter.js`:
 
 ```javascript
+import { ClientEvents } from "nekojs:event/versioned";
+
 // Every frame, draw a translucent box and a line of text in the top-left of the HUD
 ClientEvents.hud(painter => {
   painter.rect(8, 8, 120, 18, 0xB020252B)
@@ -70,6 +72,8 @@ You can also read `painter.width` and `painter.height` (the screen size) and `pa
 `ClientEvents.hudRender` gives a piece of HUD an id and lets you choose whether it draws before or after the vanilla HUD:
 
 ```javascript
+import { ClientEvents } from "nekojs:event/versioned";
+
 // nekojs/client_scripts/named-hud.js
 ClientEvents.hudRender('nekojs:status', {
   layer: 'foreground',
@@ -94,6 +98,8 @@ Unknown fields in `options`, an unknown layer name, or a non-integer priority ma
 ## Outlines in the world (NeoForge)
 
 ```javascript
+import { ClientEvents } from "nekojs:event/versioned";
+
 // nekojs/client_scripts/world-lines.js
 // Draw a green one-block box at world position (0, 64, 0)
 ClientEvents.worldRender('nekojs:origin-box', {
@@ -114,7 +120,7 @@ After a reload, go near `(0, 64, 0)` to see the box. It is only drawn lines; no 
 
 Use one `box` call rather than twelve `line` calls. Every call has a fixed cost, so fewer calls per frame is better.
 
-> On 26.2, lines drawn in the `late` layer may not be hidden behind blocks. If an outline should be hidden by walls, use the `normal` layer.
+> On 26.2+, lines drawn in the `late` layer may not be hidden behind blocks. If an outline should be hidden by walls, use the `normal` layer.
 
 <a id="wiki-section-7"></a>
 ## Post effects (NeoForge)
@@ -127,6 +133,8 @@ Post effects change the whole picture, for example invert, blur or the creeper v
 The simplest use is toggling an effect that ships with vanilla. This example toggles invert with the G key (`KeyBindEvents` needs 26.x; NeoForge 1.21.1 does not have it):
 
 ```javascript
+import { KeyBindEvents } from "nekojs:event/versioned";
+
 // nekojs/client_scripts/effect-key.js
 KeyBindEvents.register('nekojs:toggle_invert', 'key.keyboard.g')
 
@@ -162,6 +170,8 @@ A `true` result from `set` or `toggle` only means the request was accepted; the 
 To use your own shader settings, declare them in `ClientEvents.postEffects`. This example works **on 26.x only**:
 
 ```javascript
+import { ClientEvents } from "nekojs:event/versioned";
+
 // nekojs/client_scripts/effect-declarations.js
 ClientEvents.postEffects(event => {
   event.register('nekojs:sample_blur', build => {

@@ -14,8 +14,10 @@
 
 以 `server_scripts/recipes.py` 里的这段代码为例：
 
+Python 示例使用 [Python 脚本](python-scripts_cn#wiki-section-4) 中的本地 `event_bridge.js` 重新导出；编辑器专用的 `from nekojs import ...` 不能导入事件模块。
+
 ```python
-from nekojs import ServerEvents
+from event_bridge import ServerEvents
 
 def add_recipes(event):
     event.shapeless('minecraft:dirt', ['minecraft:sand'])
@@ -25,7 +27,7 @@ ServerEvents.recipes(add_recipes)
 
 从游戏启动到配方生效，依次经过：
 
-1. **插件发现**：加载器入口找到所有 `@RegisterNekoJSPlugin` 插件，包括内置的 `PythonTranspilerPlugin`。
+1. **插件发现**：加载器入口发现符合条件的插件，包括标有 `@RegisterNekoJSPlugin` 的内置 `PythonTranspilerPlugin`。
 2. **插件运行时**：`NekoPluginBootstrap` 逐个扩展点收集插件贡献，得到不可变的 `NekoPluginRuntime`。`PythonTranspilerPlugin` 在这一步通过 `ScriptCompilersPoint` 把 `.py` 注册给 `PythonToJsCompiler`；`ServerEvents` 事件组和各种绑定也在这一步收集。
 3. **运行时根**：`NekoRuntimeRoot` 为每个 Script Type 建一个 `ScriptManager`，并持有共享的 Graal `Engine`、沙盒工厂和模块缓存。
 4. **编译**：`ScriptManager` 发现 `recipes.py`，按扩展名交给 `PythonToJsCompiler`，得到 JavaScript 和源码映射。
@@ -90,8 +92,11 @@ NekoJS/
 public final class PythonTranspilerPlugin implements NekoJSPlugin, ScriptCompilersPoint.Contributor {
 
     @Override
-    public void registerScriptCompilers(ScriptCompilerRegistry registry) {
-        registry.registerLanguage("python", Set.of(".py"), new PythonToJsCompiler());
+    public void registerScriptCompilers(ScriptCompilerRegistrar registrar) {
+        registrar.registerFrontend("nekojs:python", "1", "python", Set.of(".py"),
+                new PythonToJsCompiler(),
+                new FrontendSemantics(new FrontendSemantics.Input(FrontendSemantics.SOURCE_TEXT, "nekojs:python"),
+                        FrontendSemantics.JAVASCRIPT_OUTPUT, Set.of(FrontendSemantics.PYTHON_AUTHORING)));
     }
 }
 ```
@@ -104,20 +109,20 @@ public final class PythonTranspilerPlugin implements NekoJSPlugin, ScriptCompile
 | 加载器 | 发现方式 |
 |---|---|
 | NeoForge | `NeoForgePluginLoader` 扫描 FML 注解数据，找出所有 `@RegisterNekoJSPlugin` 类 |
-| Fabric | `FabricPluginLoader` 先登记一份内置插件清单，再读取 `fabric.mod.json` 里声明的 `nekojs` entrypoint |
+| Fabric | `FabricPluginLoader` 检查 NekoJS 自身和直接声明 `nekojs` 依赖、推荐或建议的已加载模组中的插件注解，同时保留 `nekojs` entrypoint |
 
-Fabric 没有全类路径注解扫描。新增一个没有平台守卫的内置插件时，要同时把它加进 `FabricPluginLoader` 的内置清单，否则 Fabric 上不会加载。
+内置 Python 插件在两端使用同一个注解，不需要维护 Fabric 专用的插件类列表。第三方模组的声明方式见[插件开发](plugin-development_cn)。
 
-找到的类交给 `NekoJSBasePluginManager`：按 `clientOnly` 和 `requiredMods` 过滤，实例化，再按 `priority` 从高到低排序（默认 1000）。
+两端都使用 `NekoJSBasePluginManager`。注解类在通过 `clientOnly` 和 `requiredMods` 过滤后实例化；Fabric 入口则提供现成实例。插件按 `priority` 降序排列，默认 1000。
 
 <a id="wiki-section-7"></a>
 ### 引导过程
 
-`NekoPluginBootstrap` 以扩展点为单位工作。对每个点：建累积器，依次让每个插件贡献，执行 finisher 得到产物并冻结，然后进入下一个点。
+`NekoPluginBootstrap` 以扩展点为单位工作。对每个扩展点，先调用 `NekoExtensionPoint` 的 `isEnabled(context)` 判断当前环境是否启用，再调用 `collect(plugins, context)` 执行完整生命周期：建累积器，依次让匹配的插件贡献，执行 finisher 得到产物；若累积器实现了 `Sealable`，在 finisher 返回后立即调用 `seal()` 封口，随后发布产物并进入下一个点。`NekoExtensionPoint` 对外仅暴露 `id()`、`dependencies()`、`optionalDependencies()` 及语义执行方法 `isEnabled(context)` / `collect(plugins, context)`，内部回调保持私有封装。
 
-- **内置点先注册**。`NekoBuiltinPointsPlugin` 是全部内置扩展点的总清单，由 bootstrap 直接构造并最先执行，不受插件 priority 影响。新增内置扩展点 = 一个自包含的 `XxxPoint` 文件 + 这份清单里的一行。
-- **点之间可以有依赖**。后面的点可以读取前面点的产物。bootstrap 冻结时按依赖做拓扑排序，有环或依赖了未注册的点会立刻报错。
-- **第三方可以定义自己的扩展点**。实现 `NekoPluginExtensionProvider`，在 `registerPluginExtensionPoints` 里注册 `NekoPluginExtensionPoint`，返回的 handle 在引导完成后取产物。写法见 [插件开发](plugin-development_cn)。
+- **注册顺序与收集顺序分离**。`NekoBuiltinPointsPlugin` 由 bootstrap 直接构造，先注册全部 15 个内置扩展点（不受插件 priority 影响），随后再注册各第三方 provider 的扩展点；而**实际收集执行顺序**完全由 `dependsOn` 和已注册的 `dependsOnOptional` 拓扑决定（例如平台侧 `nekojs:registry_types` 会先于内置 `nekojs:type_docs` 完成），注册顺序只作为同层级的稳定平局打破规则。新增内置扩展点 = 一个自包含的 `XxxPoint` 文件 + 这份清单里的一行。
+- **点之间可以有依赖**。后面的点可以在 `initializer` 中通过 `NekoExtensionContext`（`result(...)` / `resultOrThrow(...)`）读取前面点的产物。bootstrap 冻结时按 `dependsOn` 和已注册的 `dependsOnOptional` 做拓扑排序，有环、依赖了未注册的必需点或未声明依赖却越序读取，都会立刻报错。
+- **第三方可以定义自己的扩展点**。全部 6 个扩展点 SPI（`NekoExtensionPoint`、`NekoExtensionContext`、`NekoExtensionHandle`、`NekoExtensionProvider`、`NekoExtensionRegistry`、`Sealable`）都位于 `com.tkisor.nekojs.api.plugin`，不依赖 `core.plugin`。实现 `NekoExtensionProvider`，在 `registerPluginExtensionPoints(NekoExtensionRegistry)` 里注册 `NekoExtensionPoint<R>`，返回的 `NekoExtensionHandle<R>` 在引导完成后取产物。写法见 [插件开发](plugin-development_cn)。
 
 所有产物汇总到 `NekoPluginRuntime`。它在进程里只引导一次，之后只读。普通 reload 只切换脚本代，不会重新引导插件运行时，所以插件的产物（绑定、适配器、事件组、编译器等）在 reload 之间保持不变。
 
@@ -169,7 +174,7 @@ Fabric 没有全类路径注解扫描。新增一个没有平台守卫的内置�
 
 接口在 `api/event/`，实现在 `eventbus/`。
 
-- **`EventGroup`**：一个命名的事件组，例如 `ServerEvents`。用 `group.server("name", EventClass)`、`client(...)`、`startup(...)` 声明事件。
+- **`EventGroup`**：一个命名的事件组，例如 `ServerEvents`。不带回调的 `group.server("name", EventClass)`、`client(...)` 和 `startup(...)` 工厂默认发布 versioned，包括带 key 的重载。配置回调只发布明确选中的目标且不能为空；不带配置的 `add` 保持私有。`stable()` 和 `versioned()` 返回同一种 Scope，可选 `.view(Class, Function)` 和精确 `.scriptTypes(...)`。
 - **`EventBus` / `CancellableEventBus` / `DispatchEventBus`**：三种总线。dispatch 版按 key 分发，例如按物品或方块 id。
 - **`EventBusJS`**：面向脚本的 `ProxyExecutable`，让脚本可以写 `ServerEvents.recipes(cb)`。
 - **加载器桥**：`EventBusForgeBridge` 把 NeoForge `IEventBus` 上的事件接到 `EventBusJS`；Fabric 用 `FabricEventBusBridge` 接 Fabric callback。

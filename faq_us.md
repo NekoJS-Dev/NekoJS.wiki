@@ -11,12 +11,12 @@
 <a id="wiki-section-3"></a>
 ### The game crashes at startup saying GraalJS or polyglot is missing
 
-The **Graal** dependency is missing or the wrong version. Download the file that matches your Minecraft version and loader from [Graal on CurseForge](https://www.curseforge.com/minecraft/mc-mods/graal). It must be at least 25.1.3.7.
+The **Graal** dependency is missing or the wrong version. Install the matching GraalMC 25.5.0 or newer build using the [loader-specific downloads](quick-start_us#wiki-section-2). Both pinned builds supply their own relocated ICU.
 
 <a id="wiki-section-4"></a>
 ### Any regular expression fails with `No language for id regex found`
 
-Graal is too old. Update to 25.1.3.7 or newer.
+Graal is too old or lacks the regex language provider. Install a build that meets the [requirements for your loader](quick-start_us#wiki-section-2).
 
 <a id="wiki-section-5"></a>
 ### There is no nekojs folder in the game folder
@@ -28,7 +28,7 @@ Graal is too old. Update to 25.1.3.7 or newer.
 <a id="wiki-section-6"></a>
 ### Which versions are supported?
 
-NeoForge 1.21.1, 26.1.2 and 26.2.0, plus Fabric 26.1.2 and 26.2. The Fabric builds are missing some features; see [Platforms and compatibility](platform-compatibility_us).
+NeoForge 1.21.1, 26.1.2, 26.2.0, 26.3.0 and 26.4.0, plus Fabric 26.1.2, 26.2, 26.3 and 26.4. The Fabric builds are missing some features; see [Platforms and compatibility](platform-compatibility_us).
 
 <a id="wiki-section-7"></a>
 ## Scripts have no effect
@@ -186,6 +186,8 @@ NekoJS is not a full Node.js. See [Node.js compatibility](nodejs-compatibility_u
 Events such as `ServerEvents.tickPost` fire 20 times per second, so keep their code light. Cache results, or use a counter to run only every few ticks:
 
 ```javascript
+import { ServerEvents } from "nekojs:event/versioned";
+
 let ticks = 0
 ServerEvents.tickPost(event => {
   if (++ticks % 20 !== 0) return // run once per second

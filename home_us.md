@@ -26,7 +26,7 @@ If something goes wrong, check the [FAQ](faq_us). If you see a `NEKO-xxxx` code,
 <a id="wiki-section-3"></a>
 ## Try it in one minute
 
-1. Put NekoJS and its dependency [Graal](https://www.curseforge.com/minecraft/mc-mods/graal) (25.1.3.7 or newer) in `mods/` and start the game.
+1. Put NekoJS, Graal and (on Fabric) Fabric API in `mods/` and start the game. See [installation instructions](quick-start_us#wiki-section-2) for the required versions.
 2. A `nekojs/` folder appears in your game folder. Create `nekojs/server_scripts/hello.js`:
 
 ```javascript
@@ -43,7 +43,7 @@ For the full walkthrough — changing a recipe, adding an item, and turning on c
 | You want to… | Use | Details |
 |---|---|---|
 | Add, remove or change recipes | `ServerEvents.recipes` | [Recipe system](recipe-system_us) |
-| Add new items, blocks or entities | `RegistryEvents.register` (startup scripts) | [Registering new content](registering-new-content_us) |
+| Add new items, blocks or entities | `StartupEvents.registry` (startup scripts) | [Registering new content](registering-new-content_us) |
 | Run code when players act, blocks break, and so on | `PlayerEvents`, `BlockEvents` and other events | [Event reference](event-reference_us) |
 | Add custom commands | `CommandEvents.register` | [Event reference](event-reference_us#wiki-command-events) |
 | Draw a HUD or build screens | `ClientEvents`, JSX screens | [Client rendering](client-rendering_us), [JSX client UI](jsx-client-ui_us) |
@@ -51,15 +51,15 @@ For the full walkthrough — changing a recipe, adding an item, and turning on c
 | Use pure-JavaScript libraries from npm | `import` / `require` | [Module system](module-system_us) |
 
 <a id="wiki-section-5"></a>
-## Supported versions
+## Build targets and downloads
 
 | Loader | Minecraft | Java |
 |---|---|---|
 | NeoForge | 1.21.1 | 21 |
-| NeoForge | 26.1.2, 26.2.0 | 25 |
-| Fabric | 26.1.2, 26.2 | 25 |
+| NeoForge | 26.1.2, 26.2.0, 26.3.0, 26.4.0 | 25 |
+| Fabric | 26.1.2, 26.2, 26.3, 26.4 | 25 |
 
-The Fabric builds run scripts, change recipes and support most common events, but some NeoForge-only features are missing. Read [Platforms and compatibility](platform-compatibility_us) before using Fabric. Downloadable versions are listed on [Releases](https://github.com/NekoJS-Dev/NekoJS/releases).
+Starting with `1.2.0-beta-1`, you can download both NeoForge and Fabric builds from [GitHub Releases](https://github.com/NekoJS-Dev/NekoJS/releases) or [CurseForge](https://www.curseforge.com/minecraft/mc-mods/nekojs). Some features are still missing on Fabric. See [Platforms and compatibility](platform-compatibility_us).
 
 <!-- wiki-nav -->
 

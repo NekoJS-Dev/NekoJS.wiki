@@ -59,14 +59,14 @@ console.info(MyHelper.add(1, 2)) // 3
 <a id="wiki-section-3"></a>
 ## 让 NekoJS 发现插件
 
-插件类必须实现 `NekoJSPlugin`，是具体类（不是接口或抽象类），并且有公开的无参构造器。不同加载器的发现方式不同：
+在具体的 `NekoJSPlugin` 实现类上标注 `@RegisterNekoJSPlugin`，并提供公开的无参构造器。两端使用同一注解，发现范围不同：
 
 | 加载器 | 怎么注册 |
 |---|---|
-| NeoForge | 在类上标注 `@RegisterNekoJSPlugin`，NekoJS 扫描所有模组找到它 |
-| Fabric | 在 `fabric.mod.json` 里声明 `nekojs` entrypoint。只有注解不会被发现 |
+| NeoForge | NekoJS 从 FML 的模组扫描数据中读取插件注解 |
+| Fabric | 在 `fabric.mod.json` 的 `depends`、`recommends` 或 `suggests` 中直接声明 `nekojs`。NekoJS 会在该模组自己的根目录中查找带注解的插件类 |
 
-Fabric 的 entrypoint 片段（合并进你的 `fabric.mod.json`）：
+Fabric 按模组元数据确定扫描范围，注解的 `requiredMods` 只负责注册时的条件过滤。已有的 `nekojs` entrypoint 仍然有效，无需额外声明依赖或注解。要兼容旧版 NekoJS，可保留下面的入口：
 
 ```json
 {
@@ -76,7 +76,7 @@ Fabric 的 entrypoint 片段（合并进你的 `fabric.mod.json`）：
 }
 ```
 
-两个平台都支持时，注解和 entrypoint 都写上。Fabric 上如果类也有注解，会读取注解里的 `priority`、`requiredMods`、`clientOnly`；没有注解时优先级是 1000。
+同一模组的同一个类同时通过两个入口被发现时，优先使用 Fabric 提供的实例，不重复注册。无注解的入口默认优先级为 1000。Fabric 可能已在 NekoJS 过滤前创建入口实例，请勿在构造器中执行只适用于客户端或可选依赖的操作。
 
 包名、类名和一个模组里有几个插件类都没有限制。
 
@@ -97,7 +97,7 @@ Fabric 的 entrypoint 片段（合并进你的 `fabric.mod.json`）：
 | `clientOnly` | `false` | 只在客户端加载，专用服务器上跳过 |
 | `requiredMods` | `{}` | 列出的模组全部存在时才加载，适合写联动插件 |
 
-priority 相同时，按插件类的完整类名排序。这个顺序是稳定的，但改类名就会变，不要依赖它。
+优先级相同时，先按插件类全名、再按所属模组 ID 升序排列。这是插件列表的顺序，不是构造器调用顺序。
 
 插件被跳过（缺少前置模组或 `clientOnly`）时只记 debug 日志。插件类无法实例化时会记 error 日志 `Failed to instantiate plugin ...`。
 
@@ -142,7 +142,7 @@ priority 相同时，按插件类的完整类名排序。这个顺序是稳定�
 |---|---|
 | `registerRecipeNamespaces(RecipeNamespaceRegister)` | 注册 `event.recipes.<namespace>.<method>(...)` 的 Java 实现 |
 | `registerRecipeSchemas(RecipeSchemaRegister)` | 注册或修正配方类型的字段定义 |
-| `registerRecipeLifecycleHooks(RecipeLifecycleRegister)` | 注册配方加载前后的回调；默认实现会接上 `beforeRecipeLoading` 和 `afterRecipes` |
+| `registerRecipeLifecycleHooks(RecipeLifecycleRegister)` | 注册额外的配方加载前后回调；`beforeRecipeLoading` 和 `afterRecipes` 由 `RecipeLifecyclePoint` 自动收集 |
 
 配方 schema 的优先级从高到低：脚本里的 `event.registerSchema` > 数据驱动 > 插件 > 自动扫描。
 
@@ -151,11 +151,14 @@ priority 相同时，按插件类的完整类名排序。这个顺序是稳定�
 
 | 钩子 | 作用 |
 |---|---|
-| `registerScriptCompilers(ScriptCompilerRegistry)` | 注册新的脚本语言或文件扩展名 |
-| `registerScriptProperty(ScriptPropertyRegistry)` | 注册新的脚本属性（`// key: value`），见 [脚本属性](script-properties_cn) |
+| `registerScriptCompilers(ScriptCompilerRegistrar)` | 注册新的脚本语言或文件扩展名 |
+| `registerScriptProperties(ScriptPropertyRegistry)` | 注册新的脚本属性（`// key: value`），见 [脚本属性](script-properties_cn) |
 | `registerProbeBackends(ProbeBackendRegistry)` | 注册新的补全声明生成器，见 [Probe 类型生成](probe-type-generation_cn) |
-| `modifyWorkspaceConfig(JSConfigModel, String)` | 在写出各脚本目录的 `jsconfig.json` 前修改它 |
-| `registerApiSurface(ApiContributionRegistry)` | 提供 API 表面元数据 |
+| `modifyWorkspaceConfig(JSConfigModel, String)` | 在写出各脚本目录缺失的 `jsconfig.json` 前修改它（已有文件保留不覆盖） |
+
+如需给前端提供稳定身份，在 `registerScriptCompilers(ScriptCompilerRegistrar)` 钩子中调用 `registrar.registerFrontend(id, implementationRevision, languageId, extensions, compiler, semantics)`，传入 `IScriptCompiler`（全部位于 `com.tkisor.nekojs.api.compiler`）。使用唯一的小写命名空间 ID 和非空的实现修订，并通过 `FrontendSemantics` 声明源、产物和额外能力。这一次注册同时加入具名和自动候选，不必再用旧接口注册同一实现。已有未具名实现仍只参与自动选择；`replaceLanguage` 可以更换自动候选，但不会删除已注册的具名候选。示例和内置 ID 见已安装的编写手册中 Script language pipelines 一章。
+
+如需独立提供检查，在 `registerScriptPreflights(ScriptPreflightRegistry)` 中注册 `ScriptPreflight`。不可变的 `Descriptor` 声明唯一检查 ID、修订、`SOURCE` 或 `OUTPUT` 各阶段支持的表示和方言、支持的范围以及所需能力。运行时根拥有的 worker 可能由不同脚本类型的所有者线程并发调用；只保留线程安全的纯分析数据，不要保留请求或其 schema。普通发现通过返回值报告；抛出的异常属于提供者故障。注册本身不会调度检查。
 
 <a id="wiki-section-11"></a>
 ### 生命周期回调
@@ -170,7 +173,7 @@ priority 相同时，按插件类的完整类名排序。这个顺序是稳定�
 | `beforeRecipeLoading(RecipeLifecycleContext)` | 配方加载前，可以修改原始配方 JSON |
 | `afterRecipes(RecipeLifecycleContext)` | 配方全部加载完成后 |
 
-如果覆写了 `registerLifecycleHooks` 或 `registerRecipeLifecycleHooks` 却没有调用默认实现，对应的便捷回调就不会再被调用。
+`LifecyclePoint` 和 `RecipeLifecyclePoint` 始终会先自动登记对应的便捷回调，再调用 `registerLifecycleHooks` / `registerRecipeLifecycleHooks`。因此覆写这两个注册钩子时即使不调用 `super`，便捷回调依然正常触发；调用了 `super` 也不会重复触发。
 
 <a id="wiki-section-12"></a>
 ### 数据和资源生成
@@ -227,11 +230,12 @@ registry.register(Binding.of("MyHelper", new MyHelperJS()), exposure -> exposure
 ```
 
 ```javascript
-import { MyHelper } from 'nekojs/api/version/myaddon'
+import { MyHelper } from 'nekojs/plugins/myaddon/api/version'
 ```
 
 - 模块路径里的 `myaddon` 是插件所属模组的 ID，由加载器提供。
-- `versioned()` 导出到 `nekojs/api/version/<modid>`；`stable()` 导出到 `nekojs/api/stable/<modid>`。必须且只能选一个。
+- `versioned()` 导出到 `nekojs/plugins/<modid>/api/version`；`stable()` 导出到 `nekojs/plugins/<modid>/api/stable`。必须且只能选一个。绑定分类仍保持 `version`；事件组使用独立的自定义虚拟模块，例如 `nekojs:event/versioned/<modid>`。
+- 请将旧的 `nekojs/api/version/<modid>` 和 `nekojs/api/stable/<modid>` 绑定导入迁移到上述归属前置路径，旧路径不作为别名保留。官方绑定模块（`nekojs/api/version`、`nekojs/api/stable`）和普通全局绑定行为不变。这次绑定路径迁移与事件虚拟模块路由相互独立。
 - `stable()` 会检查公开类型里有没有 Minecraft 或加载器的类，有就拒绝。需要暴露原生类型的类标注 `@ScriptNativeBridge` 才能通过。
 - 这种写法**不会**同时创建全局变量。
 - 缺少模组归属、导出名不合法或重复导出，都会报 `NEKO-4057`。
@@ -322,9 +326,12 @@ docs.registerClassDeclaration(ClassDeclarationCatalogEntry.of(
 <a id="wiki-section-17"></a>
 ## 自定义扩展点
 
-如果你的插件要让**其他插件**往它这里登记内容（比如你提供一个机器框架，让别的模组注册机器），可以定义自己的扩展点。它和 NekoJS 内置钩子用的是同一套机制。
+如果你的插件要让**其他插件**往它这里登记内容（比如你提供一个机器框架，让别的模组注册机器），可以定义自己的扩展点。它和 NekoJS 内置钩子用的是同一套机制。全部 6 个扩展点 SPI（`NekoExtensionPoint`、`NekoExtensionContext`、`NekoExtensionHandle`、`NekoExtensionProvider`、`NekoExtensionRegistry`、`Sealable`）都位于 `com.tkisor.nekojs.api.plugin`，零 `com.tkisor.nekojs.core.plugin` 依赖。
 
 ```java
+import com.tkisor.nekojs.api.NekoJSPlugin;
+import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
+
 public final class MachinesPoint {
     public static final String ID = "myaddon:machines";
 
@@ -333,44 +340,50 @@ public final class MachinesPoint {
         default void registerMachines(MachineCollector collector) {}
     }
 
-    public static final NekoPluginExtensionPoint<Contributor, MachineCollector, List<Machine>> POINT =
-            NekoPluginExtensionPoint.<Contributor, MachineCollector, List<Machine>>builder(ID, Contributor.class)
-                    .merge(MergePolicy.append())
+    public static final NekoExtensionPoint<List<Machine>> POINT =
+            NekoExtensionPoint.builder(ID, Contributor.class)
                     .initializer(ctx -> new MachineCollector())
                     .collector(Contributor::registerMachines)
-                    .finish(MachineCollector::snapshot)
+                    .finisher(MachineCollector::snapshot)
                     .build();
 }
 ```
 
-定义扩展点的插件同时实现 `NekoPluginExtensionProvider`，在 `registerPluginExtensionPoints` 里注册它：
+定义扩展点的插件同时实现 `NekoExtensionProvider`，在 `registerPluginExtensionPoints` 里注册它：
 
 ```java
+import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
+import com.tkisor.nekojs.api.plugin.NekoExtensionHandle;
+import com.tkisor.nekojs.api.plugin.NekoExtensionProvider;
+import com.tkisor.nekojs.api.plugin.NekoExtensionRegistry;
+
 @RegisterNekoJSPlugin
-public class MyAddonPlugin implements NekoPluginExtensionProvider {
-    private static NekoPluginExtensionHandle<List<Machine>> machines;
+public class MyAddonPlugin implements NekoExtensionProvider {
+    private static NekoExtensionHandle<List<Machine>> machines;
 
     @Override
-    public void registerPluginExtensionPoints(NekoPluginExtensionRegistry registry) {
+    public void registerPluginExtensionPoints(NekoExtensionRegistry registry) {
         machines = registry.register(MachinesPoint.POINT);
     }
 
     public static List<Machine> machines() {
-        return machines.result();   // available after plugin bootstrap
+        return machines.result();   // 插件引导后可用
     }
 }
 ```
 
 规则：
 
-- `initializer`、`collector`、`merge`、`finish` 四个都必须设置，缺一个 `build()` 就抛 `IllegalStateException`。
-- `merge` 没有默认值，要自己选冲突策略：`append()`、`firstWin()`、`overrideWarn()`、`failFast()`。
-- ID 必须全局唯一，和内置的 `nekojs:*` 也不能重复，重复时抛 `IllegalArgumentException`。建议用 `<你的 modid>:<名字>`。
-- 只能在 `registerPluginExtensionPoints` 里注册扩展点，之后注册抛 `IllegalStateException`。
-- 需要用到另一个扩展点的结果时，用 `dependsOn(...)` 声明依赖。
+- `NekoExtensionPoint.builder(id)` 收集所有 `NekoJSPlugin`；`NekoExtensionPoint.builder(id, Contributor.class)` 只收集匹配该子类型的插件。
+- 可选元数据方法在不可变 builder 的 `initializer(...)` 之前链式调用：`dependsOn(...)` 和 `dependsOnOptional(...)`（均支持传入 `NekoExtensionPoint<?>` 实例或 ID 字符串）、`clientOnly()`、`enabledWhen(Predicate<NekoExtensionContext>)`。
+- 三段收集管线通过分阶段 builder 在编译期强制顺序与完整填写：`.initializer(...)` → `.collector(...)` → `.finisher(...)` → `.build()`。三段均不可省略——必须始终显式提供 `finisher`（如需原样透传累积器可传入 `Function.identity()`）。
+- 冲突处理由累积器自行决定：键控累积器在自己的注册方法里决定重复时覆盖、警告还是抛错；扩展点没有合并策略开关。如果累积器实现了 `Sealable`，`finisher` 返回后会立即调用 `seal()` 封口。
+- ID 必须全局唯一（包括不能与 15 个内置的 `nekojs:*` ID 重复）且不能为空白；重复注册抛 `IllegalArgumentException`。建议命名为 `<你的 modid>:<名字>`。
+- 只能在 `registerPluginExtensionPoints` 期间向传入的 `registry` 注册扩展点，冻结后注册抛 `IllegalStateException`。
+- 需要在 `initializer(ctx)` 里读取前置扩展点的最终产物时，用 `dependsOn(...)`（目标可能缺失时用 `dependsOnOptional(...)`）声明依赖，再调用 `ctx.result(...)` 或 `ctx.resultOrThrow(...)`。未声明依赖而越序读取会立即抛出 `IllegalStateException`。
 - `MachineCollector`、`Machine` 是你自己的类型，不是 NekoJS API。
 
-每个内置钩子都对应 `com.tkisor.nekojs.core.plugin` 包里的一个 `XxxPoint`。直接覆写 `NekoJSPlugin` 的钩子，和实现对应的 `XxxPoint.Contributor` 接口，效果完全相同。
+每个内置钩子都对应 `com.tkisor.nekojs.core.plugin` 包里的一个 `XxxPoint`（全部 15 个内置扩展点由 `NekoBuiltinPointsPlugin` 注册）。直接覆写 `NekoJSPlugin` 的钩子，和实现对应的 `XxxPoint.Contributor` 接口，效果完全相同。
 
 <a id="wiki-section-18"></a>
 ## 跨平台插件
@@ -383,16 +396,31 @@ public class MyAddonPlugin implements NekoPluginExtensionProvider {
 <a id="wiki-section-19"></a>
 ## Gradle 依赖
 
-NekoJS 目前没有发布 Maven 制品，插件直接依赖 NekoJS 的发布 jar。Graal 从 CurseMaven 获取：
+NekoJS 目前没有发布 Maven 制品，插件直接依赖对应版本与加载器的 NekoJS 发布 jar。两个加载器均要求 GraalMC 25.5.0 或更高；NeoForge 使用 Modrinth Maven，Fabric 可使用 CurseMaven：
 
 ```groovy
 repositories {
-    maven { url = "https://cursemaven.com" }
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = "Modrinth"
+                url = "https://api.modrinth.com/maven"
+            }
+        }
+        filter { includeGroup("maven.modrinth") }
+    }
+    // Used only by the Fabric alternative below.
+    maven {
+        url = "https://cursemaven.com"
+        content { includeGroup("curse.maven") }
+    }
 }
 
 dependencies {
-    // Graal 25.1.3.7. File 8762962 is the NeoForge build; use 8762963 for Fabric.
-    compileOnly "curse.maven:graal-1504336:8762962"
+    // NeoForge: GraalMC 25.5.0.
+    compileOnly "maven.modrinth:bjcrgPcA:O8qtoV6d"
+    // Fabric: replace the NeoForge dependency with this CurseForge file.
+    // compileOnly "curse.maven:graal-1504336:9555615"
     // The NekoJS release jar for your Minecraft version and loader.
     compileOnly files("libs/nekojs-<version>.jar")
 }
@@ -407,7 +435,7 @@ NekoJS 的公开 API 目前没有语义化版本保证。升级 NekoJS 后请重
 
 - `common/.../core/plugin/NekoCommonBuiltinPlugin.java`：平台无关的绑定、编译器、脚本属性和类型文档。
 - `src/main/java/.../core/NekoJSCorePlugin.java`：Minecraft 相关的绑定、适配器和事件。
-- `NekoBuiltinPointsPlugin`：注册所有内置扩展点。
+- `NekoBuiltinPointsPlugin`：注册全部 15 个内置扩展点。
 - Fabric 另有 `FabricCorePlugin`。
 
 下一步：

@@ -48,7 +48,7 @@ AI 查询服务返回的 `CONTROL_DISABLED`、`INDEX_UNAVAILABLE` 等返回码�
 | `NEKO-1006` | startup reload is not transactional | 脚本重载为非事务式语义 |
 | `NEKO-1008` | transactional script reload failed | 脚本事务重载失败，候选 generation 已关闭，active 环境保持不变 |
 | `NEKO-1013` | script pack state update or temporary cleanup failed | 脚本包状态保存或暂存文件清理失败 |
-| `NEKO-1014` | script pack state unreadable; discovery uses manifest default | 脚本包状态不可读取，发现时使用清单默认值 |
+| `NEKO-1014` | script pack state unreadable, pack disabled until repaired | 脚本包状态损坏或不可读，已停用。修复原文件后重新扫描。没有状态文件时沿用清单默认值 |
 | `NEKO-1016` | versioned pack descriptor or entry validation rejected | 新版脚本包描述或入口校验被拒绝 |
 | `NEKO-1017` | package activation, capability, operation or resource release rejected/failed | 包激活、能力调用、操作或资源释放被拒绝或失败 |
 | `NEKO-1018` | package author tool or embedded content admission failed | 脚本包的创建、校验、打包、安装、导出 JAR，或从模组 JAR 载入内容失败 |
@@ -59,6 +59,13 @@ AI 查询服务返回的 `CONTROL_DISABLED`、`INDEX_UNAVAILABLE` 等返回码�
 | `NEKO-1023` | authoring live control requires server owner thread | 实时 AI 操作没有在正确的线程上执行，被拒绝 |
 | `NEKO-1024` | authoring live server runtime is no longer current | 服务器或客户端已停止或更换，旧操作不会在新世界里继续执行 |
 | `NEKO-1025` | script property rejected; previous value or default retained | 脚本开头的属性注释无效；沿用之前的有效值或默认值。警告里有文件、行号和原因 |
+| `NEKO-1026` | named frontend registration or metadata rejected | 检查前端 ID、修订、实现和语义声明；在插件引导冻结注册表之前注册 |
+| `NEKO-1027` | explicit frontend selection rejected | 对照该扩展名的可用候选检查请求的 ID；不会回退到自动选择 |
+| `NEKO-1028` | script preflight contract rejected | 检查提供者 ID、支持的阶段、输入方言、范围与所需能力 |
+| `NEKO-1029` | script preflight provider failed | 提供者的初始化、执行或清理失败；检查报告中的提供者、阶段与原始原因 |
+| `NEKO-1030` | engine configuration or pipeline selection rejected | 停止脚本初始化；检查引擎配置路径、扩展名、请求的 ID 或兼容性细节，也要检查 Probe 输出及托管的 `.old`、`.staging` 目录树是否重叠；修正后重启 |
+| `NEKO-1031` | finding from a third-party script preflight check | 报告提供者、阶段、范围与规则；普通发现不阻止脚本执行 |
+| `NEKO-1032` | engine-selected Probe generation rejected | 检查 `probe.toml` 是否设置了无效路径，或输出与其他输出或托管的 `.old`、`.staging` 目录树重叠；本次生成不会写入声明 |
 
 <a id="wiki-section-5"></a>
 ## 日志输出上限
@@ -76,12 +83,14 @@ NekoJS 不会因为脚本运行太久而中断它。死循环或永远不会完�
 
 | 错误码 | 英文摘要 | 说明 |
 |---|---|---|
-| `NEKO-3010` | persistent data sync skipped because the payload exceeds the limit | 玩家持久化数据超过大小上限，跳过同步 |
+| `NEKO-3010` | PData snapshot exceeds the byte limit, clearing the client view | 同步快照超限，清空对应客户端副本并保留服务端数据 |
 | `NEKO-3011` | server Item/Block modification sync rejected | 客户端拒绝了服务端的物品/方块修改同步 |
 | `NEKO-3012` | dynamic registry message delivery failed | 动态注册表消息发送失败 |
 | `NEKO-3013` | dynamic registry configuration failed; connection disconnected | 动态注册表配置同步失败，连接已断开 |
 | `NEKO-3014` | malformed dynamic registry message or reply dropped | 无效动态注册表消息或回执已丢弃 |
 | `NEKO-3015` | dynamic registry sync reply could not be sent | 动态注册表同步回执发送失败 |
+| `NEKO-3016` | client script pack distribution rejected | 检查客户端文件路径与依赖，使用 sign-client 重签客户端内容 |
+| `NEKO-3017` | script pack cache negotiation failed | 同步超时或缓存内容在同步期间发生变化。请重新连接，若问题持续请检查服务器和客户端日志 |
 
 <a id="wiki-section-7"></a>
 ## 注册与绑定
@@ -136,7 +145,7 @@ NekoJS 不会因为脚本运行太久而中断它。死循环或永远不会完�
 | `NEKO-4054` | Item component string conversion failed | 物品组件字符串无法解析或序列化 |
 | `NEKO-4055` | Authoring query or transport request rejected | AI 查询或请求被拒绝；响应中的返回码和 JSON 路径说明了具体原因 |
 | `NEKO-4056` | Resource ID conversion rejected | 资源 ID 格式不对，或不是真实存在的原生 ID；旧的 `ID.of` 解析规则不变 |
-| `NEKO-4057` | API module publication or access rejected | 检查模组归属、暴露目标、导出名、公共类型、事件白名单和当前脚本类型 |
+| `NEKO-4057` | API publication, access or event callback rejected | 检查模组归属、暴露目标、导出名、公共类型（包括载荷及分派键类型的可移植性）、配置回调是否选择了至少一个逐事件发布目标、精确脚本范围和监听器是否可调用；投影回调不能返回 Promise |
 | `NEKO-4060` | Script options rejected | 配置对象里有未知字段、类型错误或超出范围的值，注册被拒绝 |
 | `NEKO-4061` | Post-effect builder rejected | 后处理 builder 已在回调结束后关闭，或配置无效；这次声明不生效 |
 | `NEKO-4062` | Render registration rejected | 渲染注册的参数、回调或元数据无效 |
@@ -144,6 +153,16 @@ NekoJS 不会因为脚本运行太久而中断它。死循环或永远不会完�
 | `NEKO-4064` | Script output declaration rejected | 方法声明的 TypeScript 返回类型为空 |
 | `NEKO-4065` | Script output view rejected | 输出视图必须是真正实现了的、公开的非泛型接口 |
 | `NEKO-4066` | Probe declaration retained with incomplete public members | 缺少可选的公共签名，无法反射完整的方法列表。其他成员仍保留；详见 `incompleteMembers` |
+| `NEKO-4067` | 原生实体转换或访问被拒绝 | 在同步回调中使用原生实体或由它包装的稳定视图 |
+| `NEKO-4070` | Stage identifier, player reference or handle mutation rejected | 阶段名、玩家 UUID 或通知选项为空或无效，或在只读的客户端阶段句柄上调用了修改方法 |
+| `NEKO-4071` | Stage customization or gate declaration rejected | 阶段定制或门禁规则 ID 重复、临时阶段 tick 非正数、作用域或目标未知、目标集合为空、区域/生长阶段/等级范围无效，或构建器已关闭 |
+| `NEKO-4072` | Stage persistence read or write failed | `<world>/nekojs/stages/` 下的阶段存档 JSON 损坏、结构无效或读写失败 |
+| `NEKO-4074` | STARTUP registry selector rejected | 选择器无效，或注册表在当前 Minecraft 版本和加载器组合中未开放 |
+| `NEKO-4075` | STARTUP registry event operation rejected | 检查条目 ID、类型名、末尾构建回调或 supplier。事件对象只读 |
+| `NEKO-4076` | STARTUP registry builder factory missing | 所选表没有默认构建器，或指定的命名构建器不属于此表 |
+| `NEKO-4077` | Native registry missing in the Fabric registration window | Fabric 提交时找不到已声明的注册表。检查原生注册表的创建与加载器时序 |
+| `NEKO-4078` | STARTUP registry entry rejected during native registration | 查看日志中的表键、条目 ID 和原因。使用 `createCustom` 时检查 supplier 返回值 |
+| `NEKO-4079` | Staged STARTUP registry entries left undelivered | 加载器未提交暂存条目。上一次启动留下的暂存数据会被丢弃 |
 | `NEKO-4090` | Mixin preparation/restart required or declaration/library rejected | 先检查引擎配置 `[mixinjs] enabled`（默认关闭），修改后完整重启；准备成功后也要完整重启。其他情况检查缓存、加载器是否接受、目标环境、方法描述符和选项。见 [MixinJS 故障排查](mixinjs_cn#wiki-mixinjs-troubleshooting) |
 | `NEKO-4091` | Mixin callback authority or bridge ownership rejected | 使用本地可信的候选和回调文件；其他运行中的实例不能接管桥接 |
 | `NEKO-4092` | Native hook bypassed or callback decision discarded | 检查线程、同步返回值、控制对象的有效期和类型转换 |
@@ -157,6 +176,7 @@ NekoJS 不会因为脚本运行太久而中断它。死循环或永远不会完�
 | `NEKO-5001` | could not convert value to JSON | 无法转换为 JSON |
 | `NEKO-5002` | JSON must be an object | JSON 必须是对象 |
 | `NEKO-5003` | unknown recipe filter key | RecipeFilterAdapter: unknown key |
+| `NEKO-5004` | Skipped unreadable or invalid recipe type definition | 跳过无法读取或无效的配方类型定义。检查日志指出的 `recipe_types` 文件及其字段。 |
 | `NEKO-5200` | selected recipe method threw a checked exception; no overload or schema fallback | 所选配方方法抛出受检异常；保留原因，不再尝试其他重载 |
 | `NEKO-5201` | selected recipe method is inaccessible; invocation rejected | 已选配方方法不可访问，调用被拒绝 |
 | `NEKO-5202` | native type adapter acceptance or conversion failed; original cause preserved, not an overload mismatch | 原生类型适配器判断或转换失败；保留原始原因，不算作重载不匹配 |
@@ -272,6 +292,8 @@ NekoJS 不会因为脚本运行太久而中断它。死循环或永远不会完�
 | `NEKO-5365` | expected a resource identifier | 需要资源标识符 |
 | `NEKO-5366` | wrapped list size is outside bounds | 转换后的列表长度越界 |
 | `NEKO-5367` | structured conversion requires the caller active Graal context | 结构化转换需要调用方已进入的 Graal 上下文 |
+| `NEKO-5368` | invalid PData value or list | 检查列表元素类型、空值、循环引用及嵌套深度和节点数量 |
+| `NEKO-5369` | invalid entity PData sync policy | 请检查字段权限、玩家类型和同步间隔 |
 
 NekuJS 还会用到 `NEKO-4190`–`NEKO-4287` 和 `NEKO-5280`–`NEKO-5305`，这些消息都是自带说明的英文。
 

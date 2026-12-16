@@ -11,12 +11,12 @@
 <a id="wiki-section-3"></a>
 ### 启动时崩溃，提示找不到 GraalJS 或 polyglot
 
-没有装 **Graal** 前置模组，或者装错了版本。到 [Graal 的 CurseForge 页面](https://www.curseforge.com/minecraft/mc-mods/graal) 下载和你的 Minecraft 版本、加载器对应的文件，版本至少是 25.1.3.7。
+没有装 **Graal** 前置模组，或者装错了版本。使用[对应加载器的下载](quick-start_cn#wiki-section-2)安装匹配的 GraalMC 25.5.0 或更高版本。两个固定版本均包含其使用的重定位 ICU。
 
 <a id="wiki-section-4"></a>
 ### 脚本一用正则就报 `No language for id regex found`
 
-Graal 版本太低。升级到 25.1.3.7 或更高。
+Graal 版本太低或缺少正则语言 provider。安装满足[对应加载器要求](quick-start_cn#wiki-section-2)的版本。
 
 <a id="wiki-section-5"></a>
 ### 游戏目录里没有 nekojs 文件夹
@@ -28,7 +28,7 @@ Graal 版本太低。升级到 25.1.3.7 或更高。
 <a id="wiki-section-6"></a>
 ### 支持哪些版本？
 
-NeoForge 1.21.1、26.1.2、26.2.0，以及 Fabric 26.1.2、26.2。Fabric 版本缺少部分功能，见 [平台与兼容性](platform-compatibility_cn)。
+NeoForge 1.21.1、26.1.2、26.2.0、26.3.0、26.4.0，以及 Fabric 26.1.2、26.2、26.3、26.4。Fabric 版本缺少部分功能，见 [平台与兼容性](platform-compatibility_cn)。
 
 <a id="wiki-section-7"></a>
 ## 脚本没有效果
@@ -186,6 +186,8 @@ NekoJS 不是完整的 Node.js，能用的内置模块见 [Node.js 兼容](nodej
 `ServerEvents.tickPost` 之类的事件每秒触发 20 次，里面的代码要尽量轻。把计算结果缓存起来，或者用计数器每隔几个 tick 才执行一次：
 
 ```javascript
+import { ServerEvents } from "nekojs:event/versioned";
+
 let ticks = 0
 ServerEvents.tickPost(event => {
   if (++ticks % 20 !== 0) return // 每秒只执行一次

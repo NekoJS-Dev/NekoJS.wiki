@@ -13,6 +13,8 @@ Recipe scripts go in `server_scripts/`, inside a `ServerEvents.recipes` handler.
 Create `nekojs/server_scripts/recipes.js`:
 
 ```javascript
+import { ServerEvents } from "nekojs:event/versioned";
+
 ServerEvents.recipes(event => {
   // Remove every recipe that makes sticks
   event.remove({ output: 'minecraft:stick' })
@@ -61,6 +63,8 @@ How filters combine:
 - A misspelled key throws `NEKO-5003`. It never silently turns into "select everything".
 
 ```javascript
+import { ServerEvents } from "nekojs:event/versioned";
+
 ServerEvents.recipes(event => {
   // Minecraft's own stick recipes
   event.remove({ mod: 'minecraft', output: 'minecraft:stick' })
@@ -94,6 +98,8 @@ Keep in mind:
 | `event.replaceOutput(filter, oldResult, newResult)` | Replaces a result in the selected recipes and keeps the original count |
 
 ```javascript
+import { ServerEvents } from "nekojs:event/versioned";
+
 ServerEvents.recipes(event => {
   // Use birch planks instead of oak planks everywhere
   event.replaceInput({}, 'minecraft:oak_planks', 'minecraft:birch_planks')
@@ -142,6 +148,8 @@ Completion for item IDs, tags and mod names comes from `/nekojs probe`. After ad
 | `event.smoking(result, ingredient)` / `event.campfireCooking(result, ingredient)` | Smoker (100 ticks) / campfire (600 ticks); two-argument form only |
 
 ```javascript
+import { ServerEvents } from "nekojs:event/versioned";
+
 ServerEvents.recipes(event => {
   event.shaped('minecraft:diamond_sword', [
     'D',
@@ -164,6 +172,8 @@ ServerEvents.recipes(event => {
 `event.recipes.<namespace>.<type>(...)` adds any recipe type, including recipes from mods:
 
 ```javascript
+import { ServerEvents } from "nekojs:event/versioned";
+
 ServerEvents.recipes(event => {
   event.recipes.minecraft.crafting_shaped(
     Item.of('minecraft:stick', 2), ['B'],
@@ -189,6 +199,8 @@ Having a mod installed does not mean every one of its recipe types has a ready-m
 If you know a recipe's full JSON, you can write it directly. The JSON must match the format your game version and the mod expect:
 
 ```javascript
+import { ServerEvents } from "nekojs:event/versioned";
+
 ServerEvents.recipes(event => {
   // custom: pass the complete JSON, including type
   event.custom({
@@ -250,6 +262,8 @@ Each recipe returned by `find`, `forEach` and similar methods supports:
 | `.validate()` | Checks that the game can read the recipe |
 
 ```javascript
+import { ServerEvents } from "nekojs:event/versioned";
+
 ServerEvents.recipes(event => {
   event.forEach({ output: 'minecraft:iron_ingot', recipeType: 'minecraft:smelting' }, recipe => {
     console.info(`Found recipe: ${recipe.id()}`)
@@ -266,6 +280,8 @@ The object returned when you add a recipe (for example from `event.shaped(...)`)
 On Minecraft 26.x, a crafting recipe can decide what happens to an ingredient after crafting: a tool loses durability instead of disappearing, a catalyst stays, or the ingredient turns into another item. This only applies to crafting tables and the inventory crafting grid.
 
 ```javascript
+import { ServerEvents } from "nekojs:event/versioned";
+
 ServerEvents.recipes(event => {
   // The iron pickaxe is a tool: it loses 1 durability and goes back to the grid
   event.shaped('minecraft:diamond_pickaxe', ['PDD', ' S ', ' S '], {
@@ -303,11 +319,11 @@ Rules:
 <a id="wiki-section-13"></a>
 ## Writing a schema for a custom recipe type
 
-A schema describes the fields of a recipe type. NekoJS scans installed recipe types at startup and builds schemas automatically, so most recipes need nothing from you. When the scan gets a type wrong or misses fields, write a JSON file to add or override its schema.
+A schema describes the fields of a recipe type. Data-pack JSON schemas work on NeoForge and on all four Fabric nodes (`26.1.2-fabric`–`26.4.0-fabric`).
 
 A schema lets you pass positional arguments, checks required fields, lets `replaceInput` / `replaceOutput` recognize the fields, and gives `/nekojs probe` the information for completion.
 
-This feature currently works on NeoForge only.
+Only NeoForge automatically discovers schemas from installed recipe types. On either loader, a JSON file can add a schema or override an existing definition.
 
 <a id="wiki-section-14"></a>
 ### File location and example
@@ -329,7 +345,7 @@ Put the file at `nekojs/data/<namespace>/nekojs/recipe_types/<type>.json`. For e
 }
 ```
 
-Run `/reload` or rejoin the world, then run `/nekojs probe` to refresh completion. You can then write `event.recipes.mymod.grinding('minecraft:gravel', 'minecraft:cobblestone')`.
+After adding, editing or removing a schema file, run vanilla `/reload`, then run `/nekojs probe` to refresh completion. On Fabric, use `/nekojs reload server` separately if you also edited server script files. With the example schema loaded, you can call `event.recipes.mymod.grinding('minecraft:gravel', 'minecraft:cobblestone')`.
 
 <a id="wiki-section-15"></a>
 ### Top-level keys
@@ -357,7 +373,7 @@ Run `/reload` or rejoin the world, then run `/nekojs probe` to refresh completio
 <a id="wiki-section-17"></a>
 ### Values for kind
 
-`json`, `string`, `int`, `number`, `boolean`, `ingredient`, `item_stack`, `fluid_stack`, `fluid_ingredient`, `sized_fluid_ingredient`. Case does not matter, and forms like `item-stack` also work.
+`json`, `string`, `int`, `number`, `boolean`, `ingredient`, `item_stack`, `fluid_stack`, `fluid_ingredient`, `sized_fluid_ingredient`. Case does not matter, and forms like `item-stack` also work. The three typed fluid field kinds remain unsupported on Fabric.
 
 <a id="wiki-section-18"></a>
 ### When the file is wrong
@@ -369,7 +385,7 @@ These mistakes make the file fail to load, with the error in the game log:
 - An entry in `constructors` is not an array, or names a field that is not in `fields`.
 - `kind` has an unknown value.
 
-A misspelled `role` **does not** cause an error; the role is guessed from the field name instead. If `replaceInput` skips a field, check the spelling of `role` first.
+The field name determines the role only when `role` is omitted or `null`. A misspelled `role` rejects the whole schema.
 
 <a id="wiki-recipe-schema-priority"></a>
 <a id="wiki-section-19"></a>
@@ -377,9 +393,10 @@ A misspelled `role` **does not** cause an error; the role is guessed from the fi
 
 A recipe type can get schemas from several places. Later ones override earlier ones:
 
-1. Schemas built by the automatic scan.
+1. Schemas built by the automatic scan (NeoForge only).
 2. Schemas registered by plugins.
 3. Your `recipe_types/*.json` files.
+4. Schemas registered with `event.registerSchema(...)` during this recipe event.
 
 To see the schema in use from a script, use `RecipeSchema` in [Global bindings](global-bindings_us).
 
@@ -389,6 +406,8 @@ To see the schema in use from a script, use `RecipeSchema` in [Global bindings](
 You can still add a recipe type that has no schema through `event.recipes`. Pass one object with all the fields:
 
 ```javascript
+import { ServerEvents } from "nekojs:event/versioned";
+
 ServerEvents.recipes(event => {
   event.recipes.mymod.unknown_type({
     some_field: 'value',
@@ -422,10 +441,11 @@ NekuJS is a separate download that lets NekoJS use recipe extensions written for
 | Add, remove and edit recipes; apply with `/nekojs reload` | ✅ | ✅ | ✅ |
 | Fluid fields (`.fluid(...)` and friends) | ✅ | ✅ | ❌ |
 | Keeping or damaging ingredients after crafting | ✅ | ❌ | ✅ |
-| Automatic schemas and `recipe_types` JSON | ✅ | ✅ | ❌ |
+| `recipe_types` JSON schemas | ✅ | ✅ | ✅ |
+| Automatic schema discovery | ✅ | ✅ | ❌ |
 | NekuJS compatibility addon | ❌ | ✅ | ❌ |
 
-Fabric has no schemas. `event.recipes.minecraft.crafting_shaped` and `crafting_shapeless` still work; other types are treated as recipe types without a schema and need a complete JSON object.
+On Fabric, a recipe type without a registered schema or native handler still takes one JSON object with all recipe fields. Native handlers such as `event.recipes.minecraft.crafting_shaped` and `event.recipes.minecraft.crafting_shapeless` still work.
 
 <a id="wiki-section-23"></a>
 ## Next steps

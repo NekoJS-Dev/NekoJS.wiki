@@ -28,15 +28,17 @@ Requirements:
 <a id="wiki-section-3"></a>
 ## Nodes
 
-NekoJS uses [Stonecutter](https://stonecutter.kikugie.dev/) to build several versions from one repository. Each combination of Minecraft version and loader is called a **node**. `settings.gradle.kts` defines five:
+NekoJS uses [Stonecutter](https://stonecutter.kikugie.dev/) to build several versions from one repository. Each combination of Minecraft version and loader is called a **node**. `settings.gradle.kts` defines nine:
 
 ```kotlin
 stonecutter {
     kotlinController = true
     create(rootProject) {
-        versions("1.21.1", "26.1.2", "26.2.0")                                // NeoForge
+        versions("1.21.1", "26.1.2", "26.2.0", "26.3.0", "26.4.0")           // NeoForge
         version("26.1.2-fabric", "26.1.2").buildscript = "fabric.gradle.kts"  // Fabric
         version("26.2.0-fabric", "26.2.0").buildscript = "fabric.gradle.kts"
+        version("26.3.0-fabric", "26.3.0").buildscript = "fabric.gradle.kts"
+        version("26.4.0-fabric", "26.4.0").buildscript = "fabric.gradle.kts"
     }
 }
 ```
@@ -46,12 +48,16 @@ stonecutter {
 | `1.21.1` | NeoForge 21.1 | 21 |
 | `26.1.2` | NeoForge 26.1.2 | 25 |
 | `26.2.0` | NeoForge 26.2.0 | 25 |
+| `26.3.0` | NeoForge 26.3.0 | 25 |
+| `26.4.0` | NeoForge 26.4.0 | 25 |
 | `26.1.2-fabric` | Fabric | 25 |
 | `26.2.0-fabric` | Fabric | 25 |
+| `26.3.0-fabric` | Fabric | 25 |
+| `26.4.0-fabric` | Fabric | 25 |
 
 Gradle task paths use the node ID, such as `:26.2.0-fabric:build`. A node ID isn't always the Minecraft version: `26.2.0-fabric` depends on `deps.minecraft=26.2`.
 
-Besides the five nodes there are two ordinary, unversioned subprojects, `common` and `common-api-processor`, plus the separately shipped `:addons:nekujs`.
+Besides the nine nodes there are two ordinary, unversioned subprojects, `common` and `common-api-processor`, plus the separately shipped `:addons:nekujs`.
 
 <a id="wiki-section-4"></a>
 ### The active node
@@ -109,10 +115,12 @@ Both entry scripts are a single line. All build logic lives in convention plugin
 | Entry | Convention plugin | Responsible for |
 |---|---|---|
 | `build.gradle.kts` | `nekojs.neoforge-node` | ModDev (MDG) setup and run configs, AT and `neoforge.mods.toml`, era-split resources, fat jar, `verifyDevModSourceSets`, `verifyNeoForgeRuntimeArtifact` |
-| `fabric.gradle.kts` | `nekojs.fabric-node` | Loom, ICU4J handling, bundled night-config, Fabric fat jar, `verifyFabricRuntimeArtifact` |
+| `fabric.gradle.kts` | `nekojs.fabric-node` | Loom, loader-specific Graal dependency selection, bundled night-config, Fabric fat jar, `verifyFabricRuntimeArtifact` |
 | Applied by both conventions | `nekojs.node-sources` | Node-only files take precedence over the shared tree, `src/fabric` and Stonecutter-generated sources |
 
-Each node produces a fat jar that embeds the `common` runtime classes. Graal is excluded; players install the separate Graal mod. NeoForge 1.21.1 also builds a dedicated-server jar with a `-server` classifier that carries the ICU dependency servers need.
+Each NeoForge or Fabric node produces one mod fat jar for both clients and dedicated servers, embedding the `common` runtime classes. There is no separate `-server` jar. Graal is excluded; players install the separate Graal mod.
+
+NekoJS mod jars do not bundle ICU4J. Both loaders require GraalMC 25.5.0 or later: NeoForge resolves `maven.modrinth:bjcrgPcA:O8qtoV6d`, and Fabric resolves CurseForge file 9555615. Both pinned builds provide relocated ICU for GraalJS in development and installed environments; no separate ICU extraction or external unshaded ICU dependency is needed for that runtime.
 
 When you change a convention plugin, keep in mind:
 
@@ -195,11 +203,11 @@ The main flow in `.github/workflows/ci-build.yml`:
 
 1. `:common:check` and `:common-api-processor:test`
 2. `guardLint`
-3. `nbtSmokeTest` on the three NeoForge nodes
+3. `nbtSmokeTest` on the five NeoForge nodes
 4. `npm run test:probe-types` (TypeScript type checks on generated declarations)
-5. `build` on all five nodes
+5. `build` on all nine nodes
 6. Extra checks: native recipe probe, JSX declarations, per-node source override selection, and the build gate report (`tools/nekojs-ci-gates.py`)
-7. For each Fabric node: verify the downloaded jar, then run a development server smoke test
+7. For each Fabric node: build and verify the node-local final artifact with `jar` (26.x needs no remapping), then run a development server smoke test. Normal Fabric Dev-Jars remain CI artifacts; no separate smoke jar artifact is uploaded.
 
 A separate job runs `:common:check` again on JDK 21 to catch hidden dependencies on the Gradle daemon's JDK version.
 
@@ -211,7 +219,7 @@ A separate job runs `:common:check` again on JDK 21 to catch hidden dependencies
 | `update beta <version>` | beta |
 | `update alpha <version>` | alpha |
 
-A release creates a GitHub Release and publishes to CurseForge, once the build and the Fabric smoke tests pass. Fabric jars are currently CI artifacts only and are not attached to releases.
+Starting with `1.2.0-beta-1`, CI publishes five NeoForge JARs and four Fabric JARs to GitHub Releases and CurseForge once the build and Fabric smoke tests pass.
 
 <a id="wiki-section-14"></a>
 ## Known limits
@@ -230,4 +238,4 @@ A release creates a GitHub Release and publishes to CurseForge, once the build a
 
 ---
 
-[Previous: Probe type generation](probe-type-generation_us) · [Contents](Home)
+[Previous: Probe type generation](probe-type-generation_us) · [Contents](Home) · [Next: JSX advanced controls and workspace](jsx-client-ui-advanced_us)

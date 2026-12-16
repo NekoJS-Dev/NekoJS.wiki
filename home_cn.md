@@ -26,7 +26,7 @@ NekoJS 是一个 Minecraft 脚本模组：用 JavaScript（也可以用 TypeScri
 <a id="wiki-section-3"></a>
 ## 一分钟体验
 
-1. 把 NekoJS 和前置模组 [Graal](https://www.curseforge.com/minecraft/mc-mods/graal)（25.1.3.7 或更高）放进 `mods/`，启动游戏。
+1. 将 NekoJS 和 Graal 放进 `mods/`，使用 Fabric 时还需放入 Fabric API，然后启动游戏。所需版本见[安装说明](quick-start_cn#wiki-section-2)。
 2. 游戏目录下会出现 `nekojs/` 文件夹。新建 `nekojs/server_scripts/hello.js`：
 
 ```javascript
@@ -43,7 +43,7 @@ console.info('Hello, NekoJS!')
 | 想做的事 | 用什么 | 详细说明 |
 |---|---|---|
 | 添加、删除、修改配方 | `ServerEvents.recipes` | [配方系统](recipe-system_cn) |
-| 添加新物品、方块、实体 | `RegistryEvents.register`（启动脚本） | [注册新内容](registering-new-content_cn) |
+| 添加新物品、方块、实体 | `StartupEvents.registry`（启动脚本） | [注册新内容](registering-new-content_cn) |
 | 在玩家行为、方块破坏等时机执行代码 | `PlayerEvents`、`BlockEvents` 等事件 | [事件参考](event-reference_cn) |
 | 添加自定义命令 | `CommandEvents.register` | [事件参考](event-reference_cn#wiki-command-events) |
 | 在屏幕上画 HUD、做界面 | `ClientEvents`、JSX 界面 | [客户端绘制](client-rendering_cn)、[JSX 客户端 UI](jsx-client-ui_cn) |
@@ -51,15 +51,15 @@ console.info('Hello, NekoJS!')
 | 引用 npm 上的纯 JS 库 | `import` / `require` | [模块系统](module-system_cn) |
 
 <a id="wiki-section-5"></a>
-## 支持的版本
+## 开发目标与下载
 
 | 加载器 | Minecraft | Java |
 |---|---|---|
 | NeoForge | 1.21.1 | 21 |
-| NeoForge | 26.1.2、26.2.0 | 25 |
-| Fabric | 26.1.2、26.2 | 25 |
+| NeoForge | 26.1.2、26.2.0、26.3.0、26.4.0 | 25 |
+| Fabric | 26.1.2、26.2、26.3、26.4 | 25 |
 
-Fabric 版本能运行脚本、改配方、用大部分常用事件，但还缺少一些 NeoForge 上才有的功能。用 Fabric 前请看 [平台与兼容性](platform-compatibility_cn)。可下载的版本以 [Releases](https://github.com/NekoJS-Dev/NekoJS/releases) 为准。
+从 `1.2.0-beta-1` 起，NeoForge 和 Fabric 版都可以从 [GitHub Releases](https://github.com/NekoJS-Dev/NekoJS/releases) 或 [CurseForge](https://www.curseforge.com/minecraft/mc-mods/nekojs) 下载。Fabric 版的部分功能尚未移植，详见[平台与兼容性](platform-compatibility_cn)。
 
 <!-- wiki-nav -->
 
